@@ -1,0 +1,60 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/agent",
+    "crates/common",
+    "crates/import",
+    "crates/macros",
+    "crates/utils",
+]
+
+[workspace.dependencies]
+# Internal
+myrror-common = { package = "common", path = "crates/common" }
+myrror-utils = { package = "utils", path = "crates/utils" }
+
+# External
+anyhow = "1.0.104"
+async-openai = { version = "0.42.2", features = [
+    "byot",
+    "chat-completion",
+    "embedding",
+] }
+async-stream = "0.3.6"
+async-trait = "0.1.92"
+backon = "1.6.0"
+base64 = "0.23.1"
+chrono = "0.4.45"
+csv = "1.4.0"
+dotenvy = "0.15.7"
+futures = "0.3.34"
+html-escape = "0.3.1"
+md5 = "0.8.1"
+proc-macro2 = "1.0.107"
+quote = "1.0.47"
+reqwest = { version = "0.13.5", features = ["json"] }
+rmcp = { version = "3.8.0", features = [
+    "client",
+    "server",
+    "macros",
+    "transport-child-process",
+    "transport-io",
+] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+schemars = "1.2.3"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+syn = "3.0.10"
+thiserror = "2.0"
+tiktoken-rs = "0.12.1"
+tokio = { version = "1.53.3", features = ["full"] }
+tracing = "0.1.44"
+tracing-subscriber = "0.3.23"
+uuid = { version = "1.29.2", features = ["v4"] }
+zip = "9.6.1"
+zstd = "0.14.5"
+
+[workspace.lints.clippy]
+# 模块布局统一用 `foo.rs` + `foo/`，禁止 `mod.rs`。
+# 这是 restriction 组 lint，默认关闭，需显式开启。
+mod_module_files = "warn"
