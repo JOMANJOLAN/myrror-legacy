@@ -29,7 +29,6 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use tracing::{debug, info};
 
 /// ZSTD 帧魔数。
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
@@ -61,7 +60,7 @@ impl DevWeChatExtractor {
 
 impl WeChatExtractor for DevWeChatExtractor {
     fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError> {
-        info!(
+        tracing::info!(
             db_storage = %self.db_storage.display(),
             "wechat extraction start"
         );
@@ -72,7 +71,7 @@ impl WeChatExtractor for DevWeChatExtractor {
         let (messages, skipped_without_server_id) =
             read_wechat(&self.db_storage, self_wxid.as_deref())?;
         let upsert = store.upsert_wechat(&messages)?;
-        info!(
+        tracing::info!(
             messages = messages.len(),
             skipped_without_server_id,
             inserted = upsert.inserted,
@@ -101,7 +100,7 @@ fn read_wechat(
     let contacts = load_contacts(db_storage);
     let sessions = load_sessions(db_storage)?;
     let dbs = open_message_dbs(db_storage)?;
-    debug!(
+    tracing::debug!(
         sessions = sessions.len(),
         message_dbs = dbs.len(),
         "wechat sources loaded"

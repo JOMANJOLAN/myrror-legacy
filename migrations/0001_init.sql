@@ -19,7 +19,7 @@ create table if not exists wechat_messages (
 create index if not exists idx_wechat_messages_ts on wechat_messages(timestamp);
 
 create table if not exists qq_chats (
-    chat_key          text primary key,
+    chat_key          text not null primary key,
     name              text not null,
     chat_type         text not null,
     self_uid          text,
@@ -49,13 +49,13 @@ create table if not exists qq_messages (
 create index if not exists idx_qq_messages_ts on qq_messages(timestamp);
 
 create table if not exists conversations (
-    id         text primary key,
+    id         text not null primary key,
     created_at integer not null,
     updated_at integer not null
 );
 
 create table if not exists conversation_events (
-    id              text primary key,
+    id              text not null primary key,
     conversation_id text not null,
     event_json      text not null,
     created_at      integer not null
@@ -64,7 +64,7 @@ create index if not exists idx_conversation_events_conv
     on conversation_events(conversation_id, created_at);
 
 create table if not exists executions (
-    id              text primary key,
+    id              text not null primary key,
     conversation_id text not null,
     status          text not null,
     payload_json    text not null,
@@ -73,7 +73,7 @@ create table if not exists executions (
 );
 
 create table if not exists observations (
-    id            text primary key,
+    id            text not null primary key,
     text          text not null,
     evidence_json text not null,
     status        text not null,
@@ -82,7 +82,7 @@ create table if not exists observations (
 );
 
 create table if not exists actions (
-    id         text primary key,
+    id         text not null primary key,
     text       text not null,
     status     text not null,
     created_at integer not null,
@@ -91,7 +91,7 @@ create table if not exists actions (
 );
 
 create table if not exists profile_facts (
-    id            text primary key,
+    id            text not null primary key,
     person_key    text not null,
     fact          text not null,
     evidence_json text not null,

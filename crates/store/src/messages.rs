@@ -4,8 +4,28 @@ use crate::{error::StoreError, model::StoredMessage, store::Store};
 
 use myrror_common::MessageRef;
 
-use sqlx::{Row, sqlite::SqliteRow};
-use tracing::debug;
+#[derive(sqlx::FromRow)]
+struct WeChatRow {
+    talker_id: String,
+    server_id: i64,
+    msg_type: i64,
+    is_sender: i64,
+    timestamp: i64,
+    str_content: String,
+    remark: Option<String>,
+    nick_name: Option<String>,
+    sender: Option<String>,
+}
+
+#[derive(sqlx::FromRow)]
+struct QqRow {
+    chat_key: String,
+    msg_id: String,
+    timestamp: i64,
+    sender_name: String,
+    message_type: String,
+    content_json: String,
+}
 
 impl Store {
     /// 按引用取一条消息。
@@ -18,28 +38,30 @@ impl Store {
                 talker_id,
                 server_id,
             } => {
-                let row = sqlx::query(
+                let row = sqlx::query_as::<_, WeChatRow>(
                     "select talker_id, server_id, msg_type, is_sender, timestamp,
                             str_content, remark, nick_name, sender
-                     from wechat_messages where talker_id = ? and server_id = ?",
+                     from wechat_messages
+                     where talker_id = ? and server_id = ?",
                 )
-                .bind(talker_id)
+                .bind(talker_id.as_str())
                 .bind(*server_id as i64)
                 .fetch_optional(&self.pool)
                 .await?;
-                row.map(|row| wechat_message(&row)).transpose()
+                Ok(row.map(wechat_message))
             }
             MessageRef::Qq { chat_key, msg_id } => {
-                let row = sqlx::query(
+                let row = sqlx::query_as::<_, QqRow>(
                     "select chat_key, msg_id, timestamp, sender_name,
                             message_type, content_json
-                     from qq_messages where chat_key = ? and msg_id = ?",
+                     from qq_messages
+                     where chat_key = ? and msg_id = ?",
                 )
-                .bind(chat_key)
-                .bind(msg_id)
+                .bind(chat_key.as_str())
+                .bind(msg_id.as_str())
                 .fetch_optional(&self.pool)
                 .await?;
-                row.map(|row| qq_message(&row)).transpose()
+                Ok(row.map(qq_message))
             }
         }
     }
@@ -59,61 +81,65 @@ impl Store {
 
         match reference {
             MessageRef::WeChat { talker_id, .. } => {
-                let before_rows = sqlx::query(
+                let before_rows = sqlx::query_as::<_, WeChatRow>(
                     "select talker_id, server_id, msg_type, is_sender, timestamp,
                             str_content, remark, nick_name, sender
                      from wechat_messages
                      where talker_id = ? and timestamp <= ?
-                     order by timestamp desc limit ?",
+                     order by timestamp desc
+                     limit ?",
                 )
-                .bind(talker_id)
+                .bind(talker_id.as_str())
                 .bind(anchor_ts)
                 .bind((before + 1) as i64)
                 .fetch_all(&self.pool)
                 .await?;
-                let after_rows = sqlx::query(
+                let after_rows = sqlx::query_as::<_, WeChatRow>(
                     "select talker_id, server_id, msg_type, is_sender, timestamp,
                             str_content, remark, nick_name, sender
                      from wechat_messages
                      where talker_id = ? and timestamp > ?
-                     order by timestamp asc limit ?",
+                     order by timestamp asc
+                     limit ?",
                 )
-                .bind(talker_id)
+                .bind(talker_id.as_str())
                 .bind(anchor_ts)
                 .bind(after as i64)
                 .fetch_all(&self.pool)
                 .await?;
-                for row in before_rows.iter().chain(after_rows.iter()) {
-                    messages.push(wechat_message(row)?);
+                for row in before_rows.into_iter().chain(after_rows) {
+                    messages.push(wechat_message(row));
                 }
             }
             MessageRef::Qq { chat_key, .. } => {
-                let before_rows = sqlx::query(
+                let before_rows = sqlx::query_as::<_, QqRow>(
                     "select chat_key, msg_id, timestamp, sender_name,
                             message_type, content_json
                      from qq_messages
                      where chat_key = ? and timestamp <= ?
-                     order by timestamp desc limit ?",
+                     order by timestamp desc
+                     limit ?",
                 )
-                .bind(chat_key)
+                .bind(chat_key.as_str())
                 .bind(anchor_ts)
                 .bind((before + 1) as i64)
                 .fetch_all(&self.pool)
                 .await?;
-                let after_rows = sqlx::query(
+                let after_rows = sqlx::query_as::<_, QqRow>(
                     "select chat_key, msg_id, timestamp, sender_name,
                             message_type, content_json
                      from qq_messages
                      where chat_key = ? and timestamp > ?
-                     order by timestamp asc limit ?",
+                     order by timestamp asc
+                     limit ?",
                 )
-                .bind(chat_key)
+                .bind(chat_key.as_str())
                 .bind(anchor_ts)
                 .bind(after as i64)
                 .fetch_all(&self.pool)
                 .await?;
-                for row in before_rows.iter().chain(after_rows.iter()) {
-                    messages.push(qq_message(row)?);
+                for row in before_rows.into_iter().chain(after_rows) {
+                    messages.push(qq_message(row));
                 }
             }
         }
@@ -129,90 +155,84 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<StoredMessage>, StoreError> {
         let pattern = format!("%{}%", escape_like(query));
-        debug!(
+        tracing::debug!(
             query_chars = query.chars().count(),
-            limit, "searching messages"
+            limit,
+            "searching messages"
         );
-        let wechat_rows = sqlx::query(
+        let wechat_rows = sqlx::query_as::<_, WeChatRow>(
             r#"select talker_id, server_id, msg_type, is_sender, timestamp,
                       str_content, remark, nick_name, sender
                from wechat_messages
                where str_content like ? escape '\'
-               order by timestamp desc limit ?"#,
+               order by timestamp desc
+               limit ?"#,
         )
-        .bind(&pattern)
+        .bind(pattern.as_str())
         .bind(limit as i64)
         .fetch_all(&self.pool)
         .await?;
-        let qq_rows = sqlx::query(
+        let qq_rows = sqlx::query_as::<_, QqRow>(
             r#"select chat_key, msg_id, timestamp, sender_name,
                       message_type, content_json
                from qq_messages
                where content_json like ? escape '\'
-               order by timestamp desc limit ?"#,
+               order by timestamp desc
+               limit ?"#,
         )
-        .bind(&pattern)
+        .bind(pattern.as_str())
         .bind(limit as i64)
         .fetch_all(&self.pool)
         .await?;
 
         let mut messages = Vec::new();
-        for row in &wechat_rows {
-            messages.push(wechat_message(row)?);
+        for row in wechat_rows {
+            messages.push(wechat_message(row));
         }
-        for row in &qq_rows {
-            messages.push(qq_message(row)?);
+        for row in qq_rows {
+            messages.push(qq_message(row));
         }
         messages.sort_by_key(|message| std::cmp::Reverse(message.timestamp));
         messages.truncate(limit);
-        debug!(hits = messages.len(), "search finished");
+        tracing::debug!(hits = messages.len(), "search finished");
         Ok(messages)
     }
 }
 
-fn wechat_message(row: &SqliteRow) -> Result<StoredMessage, StoreError> {
-    let talker_id: String = row.try_get("talker_id")?;
-    let server_id: i64 = row.try_get("server_id")?;
-    let is_sender: i64 = row.try_get("is_sender")?;
-    let sender: Option<String> = row.try_get("sender")?;
-    let remark: Option<String> = row.try_get("remark")?;
-    let nick_name: Option<String> = row.try_get("nick_name")?;
-    let display = if is_sender != 0 {
+fn wechat_message(row: WeChatRow) -> StoredMessage {
+    let display = if row.is_sender != 0 {
         "me".to_owned()
     } else {
-        sender
-            .or(remark)
-            .or(nick_name)
-            .unwrap_or_else(|| talker_id.clone())
+        row.sender
+            .or(row.remark)
+            .or(row.nick_name)
+            .unwrap_or_else(|| row.talker_id.clone())
     };
-    Ok(StoredMessage {
+    StoredMessage {
         reference: MessageRef::WeChat {
-            talker_id: talker_id.clone(),
-            server_id: server_id as u64,
+            talker_id: row.talker_id.clone(),
+            server_id: row.server_id as u64,
         },
-        session_key: talker_id,
+        session_key: row.talker_id,
         sender: display,
-        timestamp: row.try_get("timestamp")?,
-        text: row.try_get("str_content")?,
-        message_type: format!("type_{}", row.try_get::<i64, _>("msg_type")?),
-    })
+        timestamp: row.timestamp,
+        text: row.str_content,
+        message_type: format!("type_{}", row.msg_type),
+    }
 }
 
-fn qq_message(row: &SqliteRow) -> Result<StoredMessage, StoreError> {
-    let chat_key: String = row.try_get("chat_key")?;
-    let msg_id: String = row.try_get("msg_id")?;
-    let content_json: String = row.try_get("content_json")?;
-    Ok(StoredMessage {
+fn qq_message(row: QqRow) -> StoredMessage {
+    StoredMessage {
         reference: MessageRef::Qq {
-            chat_key: chat_key.clone(),
-            msg_id,
+            chat_key: row.chat_key.clone(),
+            msg_id: row.msg_id,
         },
-        session_key: chat_key,
-        sender: row.try_get("sender_name")?,
-        timestamp: row.try_get("timestamp")?,
-        text: extract_text(&content_json),
-        message_type: row.try_get("message_type")?,
-    })
+        session_key: row.chat_key,
+        sender: row.sender_name,
+        timestamp: row.timestamp,
+        text: extract_text(&row.content_json),
+        message_type: row.message_type,
+    }
 }
 
 fn extract_text(content_json: &str) -> String {

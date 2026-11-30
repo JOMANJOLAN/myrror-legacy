@@ -22,7 +22,6 @@ use crate::{
 use myrror_store::Store;
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
-use tracing::{debug, info, warn};
 
 use futures::StreamExt;
 
@@ -151,7 +150,7 @@ impl Agent {
         user_input: &str,
         on_delta: Option<&mut dyn FnMut(&str)>,
     ) -> Result<AgentOutcome, AgentError> {
-        info!(
+        tracing::info!(
             model = %self.model,
             input_chars = user_input.chars().count(),
             "agent turn start"
@@ -199,7 +198,7 @@ impl Agent {
         confirmations: Vec<ToolConfirmation>,
         on_delta: Option<&mut dyn FnMut(&str)>,
     ) -> Result<AgentOutcome, AgentError> {
-        info!(
+        tracing::info!(
             execution_id = %pending.execution_id,
             confirmations = confirmations.len(),
             "agent resume"
@@ -220,7 +219,7 @@ impl Agent {
         mut on_delta: Option<&mut dyn FnMut(&str)>,
     ) -> Result<AgentOutcome, AgentError> {
         self.store.ensure_conversation(&conversation.id).await?;
-        debug!(
+        tracing::debug!(
             conversation = %conversation.id,
             execution_id = %context.execution_id,
             "agent drive start"
@@ -228,7 +227,7 @@ impl Agent {
 
         loop {
             if context.current_step >= self.max_steps {
-                warn!(
+                tracing::warn!(
                     steps = context.current_step,
                     max_steps = self.max_steps,
                     "max steps reached"
@@ -254,7 +253,7 @@ impl Agent {
             for callback in &self.before_llm_callbacks {
                 callback.call(&context, &mut request).await;
             }
-            debug!(
+            tracing::debug!(
                 model = %self.model,
                 step = context.current_step,
                 messages = request.messages.len(),
@@ -284,7 +283,7 @@ impl Agent {
                 callback.call(&context, &response).await;
             }
             context.usage += response.usage;
-            debug!(
+            tracing::debug!(
                 step = context.current_step,
                 tool_calls = response.tool_calls.len(),
                 total_tokens = context.usage.total_tokens,
@@ -315,7 +314,7 @@ impl Agent {
                 if let Some(id) = resumed {
                     self.store.delete_execution(&id).await?;
                 }
-                info!(
+                tracing::info!(
                     steps = context.current_step,
                     total_tokens = context.usage.total_tokens,
                     "agent completed"
@@ -325,7 +324,7 @@ impl Agent {
 
             for call in response.tool_calls {
                 let Some(tool) = self.toolbox.get(&call.name) else {
-                    warn!(tool = %call.name, "tool not found");
+                    tracing::warn!(tool = %call.name, "tool not found");
                     let event = tool_result_event(
                         &context,
                         &call,
@@ -336,16 +335,16 @@ impl Agent {
                     continue;
                 };
                 if tool.requires_confirmation() {
-                    debug!(tool = %call.name, "tool awaiting confirmation");
+                    tracing::debug!(tool = %call.name, "tool awaiting confirmation");
                     context.pending_tool_calls.push(PendingToolCall {
                         confirmation_message: tool.confirmation_message(&call.arguments),
                         tool_call: call,
                     });
                     continue;
                 }
-                debug!(tool = %call.name, "executing tool");
+                tracing::debug!(tool = %call.name, "executing tool");
                 let (status, content) = self.execute_tool(tool.as_ref(), &call, &context).await;
-                debug!(
+                tracing::debug!(
                     tool = %call.name,
                     status = ?status,
                     chars = content.chars().count(),
@@ -360,7 +359,7 @@ impl Agent {
                 self.store
                     .save_execution(&context.execution_id, &conversation.id, "pending", &payload)
                     .await?;
-                info!(
+                tracing::info!(
                     execution_id = %context.execution_id,
                     pending = context.pending_tool_calls.len(),
                     "waiting for confirmation"
@@ -384,7 +383,7 @@ impl Agent {
                 .find(|confirmation| confirmation.tool_call_id == tool_call.tool_call_id);
 
             let Some(confirmation) = confirmation else {
-                warn!(tool = %tool_call.name, "missing confirmation, denied");
+                tracing::warn!(tool = %tool_call.name, "missing confirmation, denied");
                 let event = tool_result_event(
                     context,
                     &tool_call,
@@ -396,7 +395,7 @@ impl Agent {
             };
 
             if !confirmation.approved {
-                info!(tool = %tool_call.name, "tool denied by user");
+                tracing::info!(tool = %tool_call.name, "tool denied by user");
                 let reason = confirmation
                     .reason
                     .clone()
@@ -405,7 +404,7 @@ impl Agent {
                 context.add_event(event);
                 continue;
             }
-            debug!(tool = %tool_call.name, "tool approved");
+            tracing::debug!(tool = %tool_call.name, "tool approved");
 
             let arguments = confirmation
                 .modified_arguments
@@ -419,7 +418,7 @@ impl Agent {
             };
 
             let Some(tool) = self.toolbox.get(&call.name) else {
-                warn!(tool = %call.name, "tool not found after approval");
+                tracing::warn!(tool = %call.name, "tool not found after approval");
                 let event = tool_result_event(
                     context,
                     &call,
@@ -429,9 +428,9 @@ impl Agent {
                 context.add_event(event);
                 continue;
             };
-            debug!(tool = %call.name, "executing approved tool");
+            tracing::debug!(tool = %call.name, "executing approved tool");
             let (status, content) = self.execute_tool(tool.as_ref(), &call, context).await;
-            debug!(
+            tracing::debug!(
                 tool = %call.name,
                 status = ?status,
                 chars = content.chars().count(),
@@ -532,7 +531,7 @@ impl Agent {
             })
             .collect::<Vec<ToolCall>>();
 
-        debug!(
+        tracing::debug!(
             chars = content.chars().count(),
             tool_calls = tool_calls.len(),
             "stream finished"
@@ -562,7 +561,7 @@ impl Agent {
         conversation: &mut Conversation,
         context: &ExecutionContext,
     ) -> Result<(), AgentError> {
-        debug!(
+        tracing::debug!(
             conversation_id = %conversation.id,
             events = context.events.len(),
             "committing conversation events"
@@ -661,7 +660,6 @@ mod tests {
 
     use async_trait::async_trait;
     use futures::stream;
-    use serde_json::json;
     use std::{collections::VecDeque, sync::Mutex};
 
     struct FakeModel {
@@ -730,7 +728,7 @@ mod tests {
         }
 
         fn parameters(&self) -> Value {
-            json!({"type": "object", "properties": {}})
+            serde_json::json!({"type": "object", "properties": {}})
         }
 
         async fn execute(
@@ -768,7 +766,7 @@ mod tests {
             tool_calls: vec![ToolCall {
                 tool_call_id: "call-1".to_owned(),
                 name: "echo".to_owned(),
-                arguments: json!({}),
+                arguments: serde_json::json!({}),
             }],
             usage: Default::default(),
         }

@@ -8,7 +8,6 @@ use sqlx::{
 };
 
 use std::{path::Path, str::FromStr};
-use tracing::debug;
 
 /// SQLite 存储。
 #[derive(Clone)]
@@ -20,7 +19,7 @@ impl Store {
     /// 打开（或创建）数据库并执行迁移。
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let path = path.as_ref();
-        debug!(path = %path.display(), "opening store");
+        tracing::debug!(path = %path.display(), "opening store");
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true)
@@ -31,13 +30,13 @@ impl Store {
             .connect_with(options)
             .await?;
         sqlx::migrate!("../../migrations").run(&pool).await?;
-        debug!(path = %path.display(), "store opened and migrated");
+        tracing::debug!(path = %path.display(), "store opened and migrated");
         Ok(Self { pool })
     }
 
     /// 内存库，适合测试。
     pub async fn in_memory() -> Result<Self, StoreError> {
-        debug!("opening in-memory store");
+        tracing::debug!("opening in-memory store");
         let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -68,7 +67,7 @@ impl Store {
         events: &[(String, String)],
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().timestamp();
-        debug!(
+        tracing::debug!(
             conversation_id,
             events = events.len(),
             "appending conversation events"
@@ -76,21 +75,25 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         for (id, json) in events {
             sqlx::query(
-                "insert or replace into conversation_events
-                 (id, conversation_id, event_json, created_at) values (?, ?, ?, ?)",
+                "insert into conversation_events (id, conversation_id, event_json, created_at)
+                 values (?, ?, ?, ?)",
             )
-            .bind(id)
+            .bind(id.as_str())
             .bind(conversation_id)
-            .bind(json)
+            .bind(json.as_str())
             .bind(now)
             .execute(&mut *tx)
             .await?;
         }
-        sqlx::query("update conversations set updated_at = ? where id = ?")
-            .bind(now)
-            .bind(conversation_id)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "update conversations
+             set updated_at = ?
+             where id = ?",
+        )
+        .bind(now)
+        .bind(conversation_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -100,9 +103,11 @@ impl Store {
         &self,
         conversation_id: &str,
     ) -> Result<Vec<String>, StoreError> {
-        let rows: Vec<(String,)> = sqlx::query_as(
-            "select event_json from conversation_events
-             where conversation_id = ? order by created_at, rowid",
+        let rows = sqlx::query_as::<_, (String,)>(
+            "select event_json
+             from conversation_events
+             where conversation_id = ?
+             order by created_at, rowid",
         )
         .bind(conversation_id)
         .fetch_all(&self.pool)
@@ -122,22 +127,20 @@ impl Store {
         payload_json: &str,
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().timestamp();
-        debug!(execution_id, conversation_id, status, "saving execution");
-        sqlx::query(
-            "insert into executions
-             (id, conversation_id, status, payload_json, created_at, updated_at)
+        tracing::debug!(execution_id, conversation_id, status, "saving execution");
+        sqlx::query("insert into executions (id, conversation_id, status, payload_json, created_at, updated_at)
              values (?, ?, ?, ?, ?, ?)
              on conflict(id) do update set
                 status = excluded.status,
                 payload_json = excluded.payload_json,
-                updated_at = excluded.updated_at",
-        )
-        .bind(execution_id)
-        .bind(conversation_id)
-        .bind(status)
-        .bind(payload_json)
-        .bind(now)
-        .bind(now)
+                updated_at = excluded.updated_at")
+.bind(execution_id)
+.bind(conversation_id)
+.bind(status)
+.bind(payload_json)
+.bind(now)
+.bind(now)
+
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -148,17 +151,20 @@ impl Store {
         &self,
         execution_id: &str,
     ) -> Result<Option<(String, String)>, StoreError> {
-        let row: Option<(String, String)> =
-            sqlx::query_as("select conversation_id, payload_json from executions where id = ?")
-                .bind(execution_id)
-                .fetch_optional(&self.pool)
-                .await?;
+        let row = sqlx::query_as::<_, (String, String)>(
+            "select conversation_id, payload_json
+             from executions
+             where id = ?",
+        )
+        .bind(execution_id)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row)
     }
 
     /// 删除一次执行。
     pub async fn delete_execution(&self, execution_id: &str) -> Result<(), StoreError> {
-        debug!(execution_id, "deleting execution");
+        tracing::debug!(execution_id, "deleting execution");
         sqlx::query("delete from executions where id = ?")
             .bind(execution_id)
             .execute(&self.pool)

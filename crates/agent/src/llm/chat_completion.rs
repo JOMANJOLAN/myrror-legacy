@@ -20,7 +20,6 @@ use async_openai::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use tracing::debug;
 
 use futures::StreamExt;
 
@@ -63,7 +62,7 @@ impl ChatCompletionClient {
             .and_then(|body| body.get("Agent::run"))
             .cloned();
         let streaming = config.stream.unwrap_or(false);
-        debug!(
+        tracing::debug!(
             model = %config.model,
             base_url = ?config.base_url,
             streaming,
@@ -111,7 +110,7 @@ impl ChatCompletionClient {
                 ..Default::default()
             });
         }
-        debug!(
+        tracing::debug!(
             model = %self.model,
             messages = message_count,
             tools = tool_count,
@@ -176,7 +175,7 @@ impl ChatModel for ChatCompletionClient {
                 total_tokens: usage.total_tokens,
             })
             .unwrap_or_default();
-        debug!(
+        tracing::debug!(
             model = %self.model,
             tool_calls = tool_calls.len(),
             total_tokens = usage.total_tokens,
@@ -191,7 +190,7 @@ impl ChatModel for ChatCompletionClient {
     }
 
     async fn stream(&self, request: ChatRequest) -> Result<ChatStream, AgentError> {
-        debug!(model = %self.model, "chat completion stream start");
+        tracing::debug!(model = %self.model, "chat completion stream start");
         let request = self.build_request(request, true)?;
         let stream = self
             .client

@@ -23,7 +23,6 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
-use tracing::{debug, info};
 
 /// 开发期的 QQ 提取器：读取 `nt_msg_export.db`。
 pub struct DevQqExtractor {
@@ -42,7 +41,7 @@ impl DevQqExtractor {
 
 impl QqExtractor for DevQqExtractor {
     fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError> {
-        info!(
+        tracing::info!(
             export_db = %self.export_db.display(),
             "qq extraction start"
         );
@@ -51,7 +50,7 @@ impl QqExtractor for DevQqExtractor {
         for chat in &chats {
             inserted += store.upsert_qq_chat(chat)?.inserted;
         }
-        info!(chats = chats.len(), inserted, "qq extraction finished");
+        tracing::info!(chats = chats.len(), inserted, "qq extraction finished");
         Ok(ExtractStats {
             inserted,
             skipped_without_server_id: 0,
@@ -61,12 +60,12 @@ impl QqExtractor for DevQqExtractor {
 }
 
 fn read_qq(db_path: &Path) -> Result<Vec<QqChatExport>, ExtractError> {
-    debug!(path = %db_path.display(), "reading qq export");
+    tracing::debug!(path = %db_path.display(), "reading qq export");
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut chats: BTreeMap<String, ChatBuilder> = BTreeMap::new();
     load_c2c(&conn, &mut chats)?;
     load_group(&conn, &mut chats)?;
-    debug!(chats = chats.len(), "qq export loaded");
+    tracing::debug!(chats = chats.len(), "qq export loaded");
     Ok(chats
         .into_values()
         .map(ChatBuilder::finish)

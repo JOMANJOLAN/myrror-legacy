@@ -48,6 +48,13 @@ migrations/0001_init.sql   // 共享 schema
 - 行动：`save_action`、`list_actions`、`complete_action`；
 - 人物档案：`save_profile_fact`、`list_profile_facts`。
 
+## 查询方式
+
+- 所有 SQL 使用运行时 `sqlx::query` / `sqlx::query_as::<_, Row>`；
+- 行结构体用 `#[derive(sqlx::FromRow)]`，映射后再转成 `StoredMessage` 等领域模型；
+- 构建不需要 `DATABASE_URL`，也不需要 `.sqlx` 离线缓存；
+- SQL 错误由 store 的测试覆盖；动态过滤条件可以直接用 `QueryBuilder`。
+
 ## 测试
 
 - 对话事件与执行往返；

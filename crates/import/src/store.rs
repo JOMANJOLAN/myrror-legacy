@@ -11,10 +11,9 @@ use crate::extract::{ExtractError, QqChatExport};
 
 use myrror_common::{QqChatInfo, WeChatMessage};
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 
 use std::path::Path;
-use tracing::debug;
 
 /// 一次 upsert 的统计。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -34,7 +33,7 @@ impl SqliteStore {
     /// 打开（或创建）指定路径的 SQLite 库。
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ExtractError> {
         let path = path.as_ref();
-        debug!(path = %path.display(), "opening import store");
+        tracing::debug!(path = %path.display(), "opening import store");
         let conn = Connection::open(path)?;
         let mut store = Self { conn };
         store.init()?;
@@ -43,7 +42,7 @@ impl SqliteStore {
 
     /// 内存库，适合测试。
     pub fn in_memory() -> Result<Self, ExtractError> {
-        debug!("opening in-memory import store");
+        tracing::debug!("opening in-memory import store");
         let conn = Connection::open_in_memory()?;
         let mut store = Self { conn };
         store.init()?;
@@ -71,7 +70,7 @@ impl SqliteStore {
                  ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             )?;
             for message in messages {
-                stmt.execute(params![
+                stmt.execute(rusqlite::params![
                     message.talker_id,
                     message.server_id as i64,
                     message.local_id as i64,
@@ -89,9 +88,10 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
-        debug!(
+        tracing::debug!(
             messages = messages.len(),
-            inserted, "wechat messages upserted"
+            inserted,
+            "wechat messages upserted"
         );
         Ok(UpsertStats { inserted })
     }
@@ -116,7 +116,7 @@ impl SqliteStore {
                 peer_uin = excluded.peer_uin,
                 avatar = excluded.avatar,
                 participant_count = excluded.participant_count",
-            params![
+            rusqlite::params![
                 &chat_key,
                 info.name,
                 String::from(info.chat_type.clone()),
@@ -144,7 +144,7 @@ impl SqliteStore {
                     Some(value) => Some(serde_json::to_string(value)?),
                     None => None,
                 };
-                stmt.execute(params![
+                stmt.execute(rusqlite::params![
                     &chat_key,
                     message.id,
                     message.timestamp,
@@ -161,7 +161,7 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
-        debug!(
+        tracing::debug!(
             chat_key = %chat_key,
             messages = chat.messages.len(),
             inserted,

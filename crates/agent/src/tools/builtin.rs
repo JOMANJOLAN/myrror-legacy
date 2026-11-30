@@ -6,7 +6,7 @@ use myrror_common::MessageRef;
 use myrror_store::Store;
 
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::sync::Arc;
 
 fn parse_args<T: DeserializeOwned>(arguments: &Value) -> Result<T, AgentError> {
@@ -43,7 +43,7 @@ impl Tool for SearchMessagesTool {
     }
 
     fn parameters(&self) -> Value {
-        json!({
+        serde_json::json!({
             "type": "object",
             "properties": {
                 "query": { "type": "string", "description": "keyword" },
@@ -99,7 +99,7 @@ impl Tool for GetContextTool {
     }
 
     fn parameters(&self) -> Value {
-        json!({
+        serde_json::json!({
             "type": "object",
             "properties": {
                 "reference": { "type": "object", "description": "message reference (MessageRef)" },
@@ -158,7 +158,7 @@ impl Tool for SaveObservationTool {
     }
 
     fn parameters(&self) -> Value {
-        json!({
+        serde_json::json!({
             "type": "object",
             "properties": {
                 "text": { "type": "string", "description": "observation text" },
@@ -219,7 +219,7 @@ impl Tool for ListObservationsTool {
     }
 
     fn parameters(&self) -> Value {
-        json!({
+        serde_json::json!({
             "type": "object",
             "properties": {
                 "limit": { "type": "integer", "default": 10 }
@@ -272,7 +272,7 @@ impl Tool for SaveProfileFactTool {
     }
 
     fn parameters(&self) -> Value {
-        json!({
+        serde_json::json!({
             "type": "object",
             "properties": {
                 "person_key": { "type": "string", "description": "session key or name" },
@@ -336,7 +336,7 @@ impl Tool for ListProfileFactsTool {
     }
 
     fn parameters(&self) -> Value {
-        json!({
+        serde_json::json!({
             "type": "object",
             "properties": {
                 "person_key": { "type": "string", "description": "person key; omit to list all" },
