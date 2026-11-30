@@ -1,4 +1,4 @@
-//! 提取阶段：从已解密的本地数据库读取聊天记录，并写入 [`SqliteStore`]。
+//! 提取阶段：从已解密的本地数据库读取聊天记录，并写入 [`Store`]。
 //!
 //! 数据来源用 trait 抽象：当前只有 `Dev*` 两个实现，分别读微信 `db_storage` 和 QQ
 //! `nt_msg_export.db`。以后要支持官方 JSON、其他工具或远端来源，新增实现即可，不必
@@ -7,27 +7,29 @@
 pub mod dev;
 pub mod error;
 
-use crate::store::SqliteStore;
 use myrror_common::{QqChatInfo, QqMessage};
+use myrror_store::Store;
 
 pub use dev::{DevQqExtractor, DevWeChatExtractor};
 pub use error::ExtractError;
 
-/// 微信提取器：读取数据源并写入存储。
+/// 微信提取器：读取数据源并写入 store。
+#[async_trait::async_trait]
 pub trait WeChatExtractor {
     /// 执行提取。没有 `server_id` 的消息会被跳过，数量计入
     /// [`ExtractStats::skipped_without_server_id`]。
-    fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError>;
+    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError>;
 }
 
-/// QQ 提取器：读取数据源并写入存储。
+/// QQ 提取器：读取数据源并写入 store。
+#[async_trait::async_trait]
 pub trait QqExtractor {
     /// 执行提取。每个会话是一个 [`QqChatExport`]。
-    fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError>;
+    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError>;
 }
 
 /// 一次提取的统计。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExtractStats {
     /// 新写入的消息数（去重后）。
     pub inserted: usize,

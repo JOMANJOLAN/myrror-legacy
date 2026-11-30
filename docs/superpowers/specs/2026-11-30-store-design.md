@@ -4,7 +4,7 @@
 
 ## 意图
 
-`store` crate 是 Myrror 的持久化层：用 `sqlx` 访问 SQLite，供 `agent` 的工具与对话运行时使用。写入聊天消息仍由 `import` 的 `SqliteStore`（rusqlite）负责；两边共用同一份迁移文件。
+`store` crate 是 Myrror 的持久化层：用 `sqlx` 访问 SQLite，供 `agent` 的工具与对话运行时使用。聊天消息的写入也由 `store` 统一负责；`import` 只从源数据库提取，不直接写 SQLite。
 
 ## 结构
 
@@ -13,6 +13,7 @@ crates/store/src/
 ├── lib.rs
 ├── error.rs        // StoreError
 ├── model.rs        // StoredMessage / Observation / ActionItem / ProfileFact
+├── chat_import.rs  // 聊天消息写入（微信/QQ upsert）
 ├── store.rs        // Store 本体 + 对话/执行持久化
 ├── messages.rs     // 消息读取、上下文、检索
 └── records.rs      // 观察、行动、人物档案
@@ -24,7 +25,7 @@ migrations/0001_init.sql   // 共享 schema
 - `Store::open(path)` / `Store::in_memory()`；
 - `SqliteConnectOptions`：`create_if_missing`、`foreign_keys`、`journal_mode=Wal`；
 - `sqlx::migrate!("../../migrations")` 自动执行迁移；
-- `import` 的 `SqliteStore` 用 `include_str!` 读取同一个迁移文件，保证 schema 一致。
+- `import` 不直接写表；它通过 `store::Store` 的 `upsert_wechat_messages` / `upsert_qq_chat` 写入。
 
 ## 消息读取
 
@@ -60,10 +61,10 @@ migrations/0001_init.sql   // 共享 schema
 - 对话事件与执行往返；
 - 按引用读取、上下文、检索；
 - 观察修订/撤回、人物档案过滤；
-- 跨驱动兼容：用 `import::SqliteStore` 写入，再用 `Store` 读出。
+- 写入后按引用读取、上下文与检索。
 
 ## 非目标
 
-- 不负责写入聊天消息；
+- 不负责解析微信/QQ 源数据库；
 - 不做向量索引；
 - 不做多会话。

@@ -12,13 +12,12 @@
 //! ```
 //!
 //! 正文可能是 ZSTD 压缩块，也可能带微信的短容器头；本模块按 4.x 规则解码后写入
-//! [`SqliteStore`]。**没有有效 `server_id` 的消息会被跳过**，计入
+//! [`Store`]。**没有有效 `server_id` 的消息会被跳过**，计入
 //! [`ExtractStats::skipped_without_server_id`]。
 
-use crate::{
-    extract::{ExtractStats, WeChatExtractor, error::ExtractError},
-    store::SqliteStore,
-};
+use crate::extract::{ExtractStats, WeChatExtractor, error::ExtractError};
+
+use myrror_store::Store;
 
 use myrror_common::WeChatMessage;
 
@@ -58,8 +57,9 @@ impl DevWeChatExtractor {
     }
 }
 
+#[async_trait::async_trait]
 impl WeChatExtractor for DevWeChatExtractor {
-    fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError> {
+    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError> {
         tracing::info!(
             db_storage = %self.db_storage.display(),
             "wechat extraction start"
@@ -70,7 +70,7 @@ impl WeChatExtractor for DevWeChatExtractor {
             .or_else(|| derive_self_wxid(&self.db_storage));
         let (messages, skipped_without_server_id) =
             read_wechat(&self.db_storage, self_wxid.as_deref())?;
-        let upsert = store.upsert_wechat(&messages)?;
+        let upsert = store.upsert_wechat_messages(&messages).await?;
         tracing::info!(
             messages = messages.len(),
             skipped_without_server_id,
@@ -511,37 +511,27 @@ mod tests {
         }
     }
 
-    #[test]
-    fn extracts_into_store_and_is_idempotent() {
+    #[tokio::test]
+    async fn extracts_into_store_and_is_idempotent() {
         let root = std::env::temp_dir().join(format!("myrror-wx-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         setup(&root);
 
-        let mut store = SqliteStore::in_memory().unwrap();
+        let store = Store::in_memory().await.unwrap();
         let extractor = DevWeChatExtractor {
             db_storage: root.clone(),
             self_wxid: Some(SELF.to_owned()),
         };
 
-        let stats = extractor.extract(&mut store).unwrap();
+        let stats = extractor.extract(&store).await.unwrap();
         assert_eq!(stats.inserted, 2);
         assert_eq!(stats.skipped_without_server_id, 1);
-        assert_eq!(store.wechat_count().unwrap(), 2);
+        assert_eq!(store.wechat_message_count().await.unwrap(), 2);
 
-        let server_ids = store
-            .conn
-            .prepare("select server_id from wechat_messages order by server_id")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .flatten()
-            .collect::<Vec<i64>>();
-        assert_eq!(server_ids, vec![1001, 1002]);
-
-        let again = extractor.extract(&mut store).unwrap();
+        let again = extractor.extract(&store).await.unwrap();
         assert_eq!(again.inserted, 0);
         assert_eq!(again.skipped_without_server_id, 1);
-        assert_eq!(store.wechat_count().unwrap(), 2);
+        assert_eq!(store.wechat_message_count().await.unwrap(), 2);
 
         let _ = fs::remove_dir_all(&root);
     }

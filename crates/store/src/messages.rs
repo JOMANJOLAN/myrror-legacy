@@ -323,30 +323,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reads_messages_written_by_import() {
+    async fn reads_messages_written_by_store() {
         let path = std::env::temp_dir().join(format!("myrror-shared-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        {
-            let mut writer = import::SqliteStore::open(&path).unwrap();
-            let message = myrror_common::WeChatMessage {
-                local_id: 1,
-                server_id: 42,
-                talker_id: "wxid_a".to_owned(),
-                msg_type: 1,
-                sub_type: 0,
-                is_sender: false,
-                timestamp: 100,
-                str_content: "跨驱动读写".to_owned(),
-                status: None,
-                remark: None,
-                nick_name: None,
-                sender: None,
-            };
-            writer.upsert_wechat(&[message]).unwrap();
-        }
+        let store = Store::open(&path).await.unwrap();
+        let message = myrror_common::WeChatMessage {
+            local_id: 1,
+            server_id: 42,
+            talker_id: "wxid_a".to_owned(),
+            msg_type: 1,
+            sub_type: 0,
+            is_sender: false,
+            timestamp: 100,
+            str_content: "跨驱动读写".to_owned(),
+            status: None,
+            remark: None,
+            nick_name: None,
+            sender: None,
+        };
+        store.upsert_wechat_messages(&[message]).await.unwrap();
 
-        let reader = Store::open(&path).await.unwrap();
-        let found = reader
+        let found = store
             .get_message(&MessageRef::WeChat {
                 talker_id: "wxid_a".to_owned(),
                 server_id: 42,
@@ -355,7 +352,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(found.text, "跨驱动读写");
-        let hits = reader.search_messages("跨驱动", 5).await.unwrap();
+        let hits = store.search_messages("跨驱动", 5).await.unwrap();
         assert_eq!(hits.len(), 1);
 
         let _ = std::fs::remove_file(&path);

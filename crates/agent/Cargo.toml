@@ -4,12 +4,15 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+# Internal
+myrror-common = { workspace = true }
+myrror-store = { workspace = true }
+
+# External
 async-openai = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
-myrror-common = { workspace = true }
-myrror-store = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -18,6 +21,7 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+# External
 tracing-subscriber = { workspace = true }
 
 [lints]

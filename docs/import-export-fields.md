@@ -3,7 +3,7 @@
 `import` crate 现在只有**提取**一个阶段：提取器从解密后的本地数据库读取记录，直接
 upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 
-以后新增字段必须同时更新：本清单、`common` 模型、`SqliteStore` 表结构、测试。
+以后新增字段必须同时更新：本清单、`common` 模型、`store` 表结构、测试。
 
 ## 微信
 
@@ -130,4 +130,4 @@ upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 | `actions` | `id`, `text`, `status`, `created_at`, `due_at`, `result` |
 | `profile_facts` | `id`, `person_key`, `fact`, `evidence_json`, `created_at`, `updated_at` |
 
-`evidence_json` 存 `Vec<MessageRef>` 的 JSON。聊天消息表由 `import` 写入，其余表由 `agent` 通过 `store` 写入。
+`evidence_json` 存 `Vec<MessageRef>` 的 JSON。所有表由 `store` 写入；`import` 只负责解析源数据库。

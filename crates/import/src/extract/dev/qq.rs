@@ -6,13 +6,12 @@
 //! - `c2c_messages`：私聊，按 `peer_uid` 归属会话；
 //! - `group_messages`：群聊，按 `group_id` 归属会话。
 //!
-//! 本模块按会话聚合成 [`QqChatExport`]，写入 [`SqliteStore`]，按 `(chat_key, msg_id)`
+//! 本模块按会话聚合成 [`QqChatExport`]，写入 [`Store`]，按 `(chat_key, msg_id)`
 //! 去重。
 
-use crate::{
-    extract::{ExtractStats, QqChatExport, QqExtractor, error::ExtractError},
-    store::SqliteStore,
-};
+use crate::extract::{ExtractStats, QqChatExport, QqExtractor, error::ExtractError};
+
+use myrror_store::Store;
 
 use myrror_common::{QqChatInfo, QqChatType, QqMessage, QqMessageContent, QqSender};
 
@@ -39,8 +38,9 @@ impl DevQqExtractor {
     }
 }
 
+#[async_trait::async_trait]
 impl QqExtractor for DevQqExtractor {
-    fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError> {
+    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError> {
         tracing::info!(
             export_db = %self.export_db.display(),
             "qq extraction start"
@@ -48,7 +48,10 @@ impl QqExtractor for DevQqExtractor {
         let chats = read_qq(&self.export_db)?;
         let mut inserted = 0;
         for chat in &chats {
-            inserted += store.upsert_qq_chat(chat)?.inserted;
+            inserted += store
+                .upsert_qq_chat(&chat.info, &chat.messages)
+                .await?
+                .inserted;
         }
         tracing::info!(chats = chats.len(), inserted, "qq extraction finished");
         Ok(ExtractStats {
@@ -278,24 +281,24 @@ mod tests {
         .unwrap();
     }
 
-    #[test]
-    fn extracts_into_store_and_is_idempotent() {
+    #[tokio::test]
+    async fn extracts_into_store_and_is_idempotent() {
         let path = std::env::temp_dir().join(format!("myrror-qq-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&path);
         setup(&path);
 
-        let mut store = SqliteStore::in_memory().unwrap();
+        let store = Store::in_memory().await.unwrap();
         let extractor = DevQqExtractor::new(&path);
 
-        let stats = extractor.extract(&mut store).unwrap();
+        let stats = extractor.extract(&store).await.unwrap();
         assert_eq!(stats.chats, 2);
         assert_eq!(stats.inserted, 2);
-        assert_eq!(store.qq_chat_count().unwrap(), 2);
-        assert_eq!(store.qq_message_count().unwrap(), 2);
+        assert_eq!(store.qq_chat_count().await.unwrap(), 2);
+        assert_eq!(store.qq_message_count().await.unwrap(), 2);
 
-        let again = extractor.extract(&mut store).unwrap();
+        let again = extractor.extract(&store).await.unwrap();
         assert_eq!(again.inserted, 0);
-        assert_eq!(store.qq_message_count().unwrap(), 2);
+        assert_eq!(store.qq_message_count().await.unwrap(), 2);
 
         let _ = std::fs::remove_file(&path);
     }

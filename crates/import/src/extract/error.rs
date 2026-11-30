@@ -12,6 +12,9 @@ pub enum ExtractError {
     /// JSON 序列化失败。
     #[error("json error: {0}")]
     Json(#[from] serde_json::Error),
+    /// 写入 store 失败。
+    #[error("store error: {0}")]
+    Store(#[from] myrror_store::StoreError),
     /// 数据库结构不符合预期。
     #[error("schema error: {0}")]
     Schema(String),

@@ -1,7 +1,7 @@
 //! 微信聊天消息模型。
 //!
 //! 由 `extract` 阶段的 `DevWeChatExtractor` 从解密后的 `db_storage` 读取，再写入
-//! `SqliteStore`。**只接受有平台消息 ID 的消息**：`server_id` 必需且非 0，没有它的
+//! `store::Store`。**只接受有平台消息 ID 的消息**：`server_id` 必需且非 0，没有它的
 //! 消息会被跳过。
 //!
 //! 消费者注意：`talker_id` 不是稳定标识——同一联系人在不同备份版本中可能对应不同的
