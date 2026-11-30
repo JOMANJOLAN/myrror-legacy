@@ -1,0 +1,25 @@
+# Clippy 配置。
+# codex-rs 里 ratatui 与 sqlx shim 相关的规则不适用于本项目，未照搬。
+
+# 测试里允许 unwrap/expect。
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true
+
+# 不要跨 await 持有锁 guard（std 与 tokio 都覆盖）。
+await-holding-invalid-types = [
+    "std::sync::MutexGuard",
+    "std::sync::RwLockReadGuard",
+    "std::sync::RwLockWriteGuard",
+    "tokio::sync::MutexGuard",
+    "tokio::sync::RwLockReadGuard",
+    "tokio::sync::RwLockWriteGuard",
+]
+
+# 库代码不应直接终止进程；错误应向上返回。
+disallowed-methods = [
+    { path = "std::process::abort", reason = "Libraries must return errors instead of terminating the process." },
+    { path = "std::process::exit", reason = "Libraries must return errors instead of terminating the process." },
+]
+
+# 为更丰富的错误变体留出空间。
+large-error-threshold = 256

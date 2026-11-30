@@ -1,0 +1,205 @@
+//! Store 本体与对话/执行的持久化。
+
+use crate::error::StoreError;
+
+use sqlx::{
+    SqlitePool,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+};
+
+use std::{path::Path, str::FromStr};
+use tracing::debug;
+
+/// SQLite 存储。
+#[derive(Clone)]
+pub struct Store {
+    pub(crate) pool: SqlitePool,
+}
+
+impl Store {
+    /// 打开（或创建）数据库并执行迁移。
+    pub async fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let path = path.as_ref();
+        debug!(path = %path.display(), "opening store");
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(SqliteJournalMode::Wal);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(5)
+            .connect_with(options)
+            .await?;
+        sqlx::migrate!("../../migrations").run(&pool).await?;
+        debug!(path = %path.display(), "store opened and migrated");
+        Ok(Self { pool })
+    }
+
+    /// 内存库，适合测试。
+    pub async fn in_memory() -> Result<Self, StoreError> {
+        debug!("opening in-memory store");
+        let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?;
+        sqlx::migrate!("../../migrations").run(&pool).await?;
+        Ok(Self { pool })
+    }
+
+    /// 确保对话行存在。
+    pub async fn ensure_conversation(&self, id: &str) -> Result<(), StoreError> {
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(
+            "insert or ignore into conversations (id, created_at, updated_at) values (?, ?, ?)",
+        )
+        .bind(id)
+        .bind(now)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// 追加已完成的事件；参数是 `(event_id, event_json)`。
+    pub async fn append_conversation_events(
+        &self,
+        conversation_id: &str,
+        events: &[(String, String)],
+    ) -> Result<(), StoreError> {
+        let now = chrono::Utc::now().timestamp();
+        debug!(
+            conversation_id,
+            events = events.len(),
+            "appending conversation events"
+        );
+        let mut tx = self.pool.begin().await?;
+        for (id, json) in events {
+            sqlx::query(
+                "insert or replace into conversation_events
+                 (id, conversation_id, event_json, created_at) values (?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(conversation_id)
+            .bind(json)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        sqlx::query("update conversations set updated_at = ? where id = ?")
+            .bind(now)
+            .bind(conversation_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// 读取某个对话的全部事件 JSON，按写入顺序。
+    pub async fn load_conversation_events(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Vec<String>, StoreError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "select event_json from conversation_events
+             where conversation_id = ? order by created_at, rowid",
+        )
+        .bind(conversation_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(json,)| json)
+            .collect::<Vec<String>>())
+    }
+
+    /// 保存（或覆盖）一次未完成的执行。
+    pub async fn save_execution(
+        &self,
+        execution_id: &str,
+        conversation_id: &str,
+        status: &str,
+        payload_json: &str,
+    ) -> Result<(), StoreError> {
+        let now = chrono::Utc::now().timestamp();
+        debug!(execution_id, conversation_id, status, "saving execution");
+        sqlx::query(
+            "insert into executions
+             (id, conversation_id, status, payload_json, created_at, updated_at)
+             values (?, ?, ?, ?, ?, ?)
+             on conflict(id) do update set
+                status = excluded.status,
+                payload_json = excluded.payload_json,
+                updated_at = excluded.updated_at",
+        )
+        .bind(execution_id)
+        .bind(conversation_id)
+        .bind(status)
+        .bind(payload_json)
+        .bind(now)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// 读取一次未完成的执行：`(conversation_id, payload_json)`。
+    pub async fn load_execution(
+        &self,
+        execution_id: &str,
+    ) -> Result<Option<(String, String)>, StoreError> {
+        let row: Option<(String, String)> =
+            sqlx::query_as("select conversation_id, payload_json from executions where id = ?")
+                .bind(execution_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(row)
+    }
+
+    /// 删除一次执行。
+    pub async fn delete_execution(&self, execution_id: &str) -> Result<(), StoreError> {
+        debug!(execution_id, "deleting execution");
+        sqlx::query("delete from executions where id = ?")
+            .bind(execution_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn conversation_events_round_trip() {
+        let store = Store::in_memory().await.unwrap();
+        store.ensure_conversation("c1").await.unwrap();
+        store
+            .append_conversation_events(
+                "c1",
+                &[
+                    ("e1".to_owned(), r#"{"id":"e1"}"#.to_owned()),
+                    ("e2".to_owned(), r#"{"id":"e2"}"#.to_owned()),
+                ],
+            )
+            .await
+            .unwrap();
+        let events = store.load_conversation_events("c1").await.unwrap();
+        assert_eq!(events.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn execution_round_trip() {
+        let store = Store::in_memory().await.unwrap();
+        store
+            .save_execution("x1", "c1", "pending", r#"{"step":1}"#)
+            .await
+            .unwrap();
+        let loaded = store.load_execution("x1").await.unwrap().unwrap();
+        assert_eq!(loaded.0, "c1");
+        assert_eq!(loaded.1, r#"{"step":1}"#);
+        store.delete_execution("x1").await.unwrap();
+        assert!(store.load_execution("x1").await.unwrap().is_none());
+    }
+}

@@ -29,6 +29,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use tracing::{debug, info};
 
 /// ZSTD 帧魔数。
 const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
@@ -60,6 +61,10 @@ impl DevWeChatExtractor {
 
 impl WeChatExtractor for DevWeChatExtractor {
     fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError> {
+        info!(
+            db_storage = %self.db_storage.display(),
+            "wechat extraction start"
+        );
         let self_wxid = self
             .self_wxid
             .clone()
@@ -67,6 +72,12 @@ impl WeChatExtractor for DevWeChatExtractor {
         let (messages, skipped_without_server_id) =
             read_wechat(&self.db_storage, self_wxid.as_deref())?;
         let upsert = store.upsert_wechat(&messages)?;
+        info!(
+            messages = messages.len(),
+            skipped_without_server_id,
+            inserted = upsert.inserted,
+            "wechat extraction finished"
+        );
         Ok(ExtractStats {
             inserted: upsert.inserted,
             skipped_without_server_id,
@@ -90,6 +101,11 @@ fn read_wechat(
     let contacts = load_contacts(db_storage);
     let sessions = load_sessions(db_storage)?;
     let dbs = open_message_dbs(db_storage)?;
+    debug!(
+        sessions = sessions.len(),
+        message_dbs = dbs.len(),
+        "wechat sources loaded"
+    );
     let mut messages = Vec::new();
     let mut skipped_without_server_id = 0;
 
@@ -101,9 +117,9 @@ fn read_wechat(
                 continue;
             }
             let sql = format!(
-                "select local_id, server_id, local_type, real_sender_id, create_time, status, \
-                 message_content, compress_content from \"{table}\" \
-                 order by sort_seq asc, local_id asc"
+                r#"select local_id, server_id, local_type, real_sender_id, create_time, status,
+              message_content, compress_content from "{table}"
+       order by sort_seq asc, local_id asc"#
             );
             let mut stmt = db.conn.prepare(&sql)?;
             let rows = stmt.query_map([], read_raw_row)?;
@@ -205,9 +221,9 @@ fn load_sessions(root: &Path) -> Result<Vec<String>, ExtractError> {
     let path = root.join("session").join("session.db");
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut stmt =
-        conn.prepare("select username from SessionTable order by sort_timestamp desc")?;
+        conn.prepare("select username from sessiontable order by sort_timestamp desc")?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-    Ok(rows.flatten().collect())
+    Ok(rows.flatten().collect::<Vec<String>>())
 }
 
 fn open_message_dbs(root: &Path) -> Result<Vec<MessageDb>, ExtractError> {
@@ -273,12 +289,15 @@ fn matches_prefix(stem: &str, prefix: &str) -> bool {
 fn load_tables(conn: &Connection) -> Result<HashSet<String>, ExtractError> {
     let mut stmt = conn.prepare("select name from sqlite_master where type = 'table'")?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-    Ok(rows.flatten().collect())
+    Ok(rows
+        .flatten()
+        .map(|name: String| name.to_lowercase())
+        .collect::<HashSet<String>>())
 }
 
 fn load_name2id(conn: &Connection) -> HashMap<i64, String> {
     let mut names = HashMap::new();
-    let Ok(mut stmt) = conn.prepare("select rowid, user_name from Name2Id") else {
+    let Ok(mut stmt) = conn.prepare("select rowid, user_name from name2id") else {
         return names;
     };
     let Ok(rows) = stmt.query_map([], |row| {
@@ -294,7 +313,7 @@ fn load_name2id(conn: &Connection) -> HashMap<i64, String> {
 
 /// 微信 4.x 按会话分表，表名是 `Msg_` + username 的 MD5。
 fn msg_table_name(username: &str) -> String {
-    format!("Msg_{:x}", md5::compute(username.as_bytes()))
+    format!("msg_{:x}", md5::compute(username.as_bytes()))
 }
 
 fn contact_names(
@@ -402,10 +421,10 @@ mod tests {
 
         let session = Connection::open(root.join("session").join("session.db")).unwrap();
         session
-            .execute_batch("create table SessionTable(username text, sort_timestamp integer);")
+            .execute_batch("create table sessiontable(username text, sort_timestamp integer);")
             .unwrap();
         session
-            .execute("insert into SessionTable values (?1, 1)", [OTHER])
+            .execute("insert into sessiontable values (?1, 1)", [OTHER])
             .unwrap();
 
         let contact = Connection::open(root.join("contact").join("contact.db")).unwrap();
@@ -413,33 +432,33 @@ mod tests {
             .execute_batch("create table contact(username text, remark text, nick_name text);")
             .unwrap();
         contact
-            .execute("insert into contact values (?1, '备注', '昵称')", [OTHER])
+            .execute("insert into contact values (?1, 'remark', 'nick')", [OTHER])
             .unwrap();
 
         let message = Connection::open(root.join("message").join("message_0.db")).unwrap();
         message
-            .execute_batch("create table Name2Id(user_name text);")
+            .execute_batch("create table name2id(user_name text);")
             .unwrap();
         message
-            .execute("insert into Name2Id(user_name) values (?1)", [SELF])
+            .execute("insert into name2id(user_name) values (?1)", [SELF])
             .unwrap();
         message
-            .execute("insert into Name2Id(user_name) values (?1)", [OTHER])
+            .execute("insert into name2id(user_name) values (?1)", [OTHER])
             .unwrap();
         message
             .execute_batch(&format!(
-                "create table \"{}\"(
-                    local_id integer, server_id integer, local_type integer, sort_seq integer,
-                    real_sender_id integer, create_time integer, status integer,
-                    message_content blob, compress_content blob
-                );",
+                r#"create table "{}"(
+        local_id integer, server_id integer, local_type integer, sort_seq integer,
+        real_sender_id integer, create_time integer, status integer,
+        message_content blob, compress_content blob
+    );"#,
                 msg_table_name(OTHER)
             ))
             .unwrap();
         message
             .execute(
                 &format!(
-                    "insert into \"{}\" values (1, 1001, 1, 1, 1, 1700000000, 0, ?1, null)",
+                    r#"insert into "{}" values (1, 1001, 1, 1, 1, 1700000000, 0, ?1, null)"#,
                     msg_table_name(OTHER)
                 ),
                 [b"hello".as_slice()],
@@ -449,7 +468,7 @@ mod tests {
         message
             .execute(
                 &format!(
-                    "insert into \"{}\" values (2, 1002, 1, 2, 2, 1700000001, 0, null, ?1)",
+                    r#"insert into "{}" values (2, 1002, 1, 2, 2, 1700000001, 0, null, ?1)"#,
                     msg_table_name(OTHER)
                 ),
                 [compressed],
@@ -459,7 +478,7 @@ mod tests {
         message
             .execute(
                 &format!(
-                    "insert into \"{}\" values (3, 0, 1, 3, 2, 1700000002, 0, ?1, null)",
+                    r#"insert into "{}" values (3, 0, 1, 3, 2, 1700000002, 0, ?1, null)"#,
                     msg_table_name(OTHER)
                 ),
                 [b"no server id".as_slice()],
@@ -477,7 +496,7 @@ mod tests {
             "biz_message_3.db",
             "message_0 (1).db",
         ] {
-            assert!(is_message_db_name(name), "应识别为消息库: {name}");
+            assert!(is_message_db_name(name), "should be a message db: {name}");
         }
         for name in [
             "message_fts.db",
@@ -486,7 +505,10 @@ mod tests {
             "weclaw.db",
             "Msg_abc.db",
         ] {
-            assert!(!is_message_db_name(name), "不应识别为消息库: {name}");
+            assert!(
+                !is_message_db_name(name),
+                "should not be a message db: {name}"
+            );
         }
     }
 
@@ -507,14 +529,14 @@ mod tests {
         assert_eq!(stats.skipped_without_server_id, 1);
         assert_eq!(store.wechat_count().unwrap(), 2);
 
-        let server_ids: Vec<i64> = store
+        let server_ids = store
             .conn
             .prepare("select server_id from wechat_messages order by server_id")
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
             .flatten()
-            .collect();
+            .collect::<Vec<i64>>();
         assert_eq!(server_ids, vec![1001, 1002]);
 
         let again = extractor.extract(&mut store).unwrap();

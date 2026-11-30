@@ -239,19 +239,19 @@ mod tests {
     fn deserialize_real_message_shape() {
         let v = serde_json::json!({
             "id": "1", "seq": "2", "timestamp": 1700000000000_i64,
-            "sender": {"uid": "u1", "uin": "123", "name": "张三"},
+            "sender": {"uid": "u1", "uin": "123", "name": "Zhang San"},
             "type": "type_1",
             "content": {
-                "text": "你好",
-                "elements": [{"type": "text", "data": {"text": "你好"}}],
+                "text": "hello",
+                "elements": [{"type": "text", "data": {"text": "hello"}}],
                 "resources": [{"type": "image", "filename": "a.jpg", "size": 10}],
-                "mentions": [{"uid": "u9", "name": "李四"}]
+                "mentions": [{"uid": "u9", "name": "Li Si"}]
             },
             "recalled": false, "system": false
         });
-        let msg: QqMessage = serde_json::from_value(v).unwrap();
+        let msg = serde_json::from_value::<QqMessage>(v).unwrap();
         assert_eq!(msg.message_type, "type_1");
-        assert_eq!(msg.content.text, "你好");
+        assert_eq!(msg.content.text, "hello");
         assert_eq!(msg.content.elements[0].element_type, "text");
         assert_eq!(msg.content.resources[0].filename.as_deref(), Some("a.jpg"));
         assert_eq!(msg.content.mentions[0].mention_type, "user");
@@ -260,7 +260,8 @@ mod tests {
     #[test]
     fn element_without_data() {
         let el: QqMessageElement =
-            serde_json::from_value(serde_json::json!({"type": "face"})).unwrap();
+            serde_json::from_value::<QqMessageElement>(serde_json::json!({"type": "face"}))
+                .unwrap();
         assert_eq!(el.element_type, "face");
         assert_eq!(el.data, serde_json::Value::Null);
     }

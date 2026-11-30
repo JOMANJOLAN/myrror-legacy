@@ -13,8 +13,10 @@
 //! - 时间戳统一为 `i64` unix 秒。
 
 pub mod input;
+pub mod message_ref;
 
 pub use input::{
     DiaryEntry, ManualEntry, Note, QqChatInfo, QqChatType, QqMention, QqMessage, QqMessageContent,
     QqMessageElement, QqMessageResource, QqSender, WeChatMessage,
 };
+pub use message_ref::MessageRef;

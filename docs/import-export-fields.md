@@ -116,3 +116,18 @@ upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 
 主键：`(chat_key, msg_id)`；`qq_chats` 用 upsert 更新会话元信息，消息用
 `INSERT OR IGNORE`。
+
+## Agent 存储表
+
+`migrations/0001_init.sql` 同时包含运行时表：
+
+| 表 | 主要列 |
+|---|---|
+| `conversations` | `id`, `created_at`, `updated_at` |
+| `conversation_events` | `id`, `conversation_id`, `event_json`, `created_at` |
+| `executions` | `id`, `conversation_id`, `status`, `payload_json`, `created_at`, `updated_at` |
+| `observations` | `id`, `text`, `evidence_json`, `status`, `created_at`, `updated_at` |
+| `actions` | `id`, `text`, `status`, `created_at`, `due_at`, `result` |
+| `profile_facts` | `id`, `person_key`, `fact`, `evidence_json`, `created_at`, `updated_at` |
+
+`evidence_json` 存 `Vec<MessageRef>` 的 JSON。聊天消息表由 `import` 写入，其余表由 `agent` 通过 `store` 写入。

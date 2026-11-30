@@ -14,6 +14,7 @@ use myrror_common::{QqChatInfo, WeChatMessage};
 use rusqlite::{Connection, params};
 
 use std::path::Path;
+use tracing::debug;
 
 /// 一次 upsert 的统计。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -27,58 +28,13 @@ pub struct SqliteStore {
     pub(crate) conn: Connection,
 }
 
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS wechat_messages (
-    talker_id      TEXT    NOT NULL,
-    server_id      INTEGER NOT NULL,
-    local_id       INTEGER NOT NULL,
-    msg_type       INTEGER NOT NULL,
-    sub_type       INTEGER NOT NULL,
-    is_sender      INTEGER NOT NULL,
-    timestamp      INTEGER NOT NULL,
-    str_content    TEXT    NOT NULL,
-    status         INTEGER,
-    remark         TEXT,
-    nick_name      TEXT,
-    sender         TEXT,
-    PRIMARY KEY (talker_id, server_id)
-);
-CREATE INDEX IF NOT EXISTS idx_wechat_messages_ts ON wechat_messages(timestamp);
-
-CREATE TABLE IF NOT EXISTS qq_chats (
-    chat_key          TEXT PRIMARY KEY,
-    name              TEXT NOT NULL,
-    chat_type         TEXT NOT NULL,
-    self_uid          TEXT,
-    self_uin          TEXT,
-    self_name         TEXT,
-    peer_uid          TEXT,
-    peer_uin          TEXT,
-    avatar            TEXT,
-    participant_count INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS qq_messages (
-    chat_key     TEXT    NOT NULL,
-    msg_id       TEXT    NOT NULL,
-    timestamp    INTEGER NOT NULL,
-    sender_uid   TEXT    NOT NULL,
-    sender_uin   TEXT,
-    sender_name  TEXT    NOT NULL,
-    message_type TEXT    NOT NULL,
-    content_json TEXT    NOT NULL,
-    raw_message  TEXT,
-    recalled     INTEGER NOT NULL,
-    system       INTEGER NOT NULL,
-    PRIMARY KEY (chat_key, msg_id),
-    FOREIGN KEY (chat_key) REFERENCES qq_chats(chat_key)
-);
-CREATE INDEX IF NOT EXISTS idx_qq_messages_ts ON qq_messages(timestamp);
-";
+const SCHEMA: &str = include_str!("../../../migrations/0001_init.sql");
 
 impl SqliteStore {
     /// 打开（或创建）指定路径的 SQLite 库。
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ExtractError> {
+        let path = path.as_ref();
+        debug!(path = %path.display(), "opening import store");
         let conn = Connection::open(path)?;
         let mut store = Self { conn };
         store.init()?;
@@ -87,6 +43,7 @@ impl SqliteStore {
 
     /// 内存库，适合测试。
     pub fn in_memory() -> Result<Self, ExtractError> {
+        debug!("opening in-memory import store");
         let conn = Connection::open_in_memory()?;
         let mut store = Self { conn };
         store.init()?;
@@ -94,7 +51,7 @@ impl SqliteStore {
     }
 
     fn init(&mut self) -> Result<(), ExtractError> {
-        self.conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        self.conn.execute_batch("pragma foreign_keys = on;")?;
         self.conn.execute_batch(SCHEMA)?;
         Ok(())
     }
@@ -108,10 +65,10 @@ impl SqliteStore {
         let mut inserted = 0;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT OR IGNORE INTO wechat_messages (
+                "insert or ignore into wechat_messages (
                     talker_id, server_id, local_id, msg_type, sub_type, is_sender,
                     timestamp, str_content, status, remark, nick_name, sender
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             )?;
             for message in messages {
                 stmt.execute(params![
@@ -132,6 +89,10 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
+        debug!(
+            messages = messages.len(),
+            inserted, "wechat messages upserted"
+        );
         Ok(UpsertStats { inserted })
     }
 
@@ -141,11 +102,11 @@ impl SqliteStore {
         let chat_key = chat_key(info);
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO qq_chats (
+            "insert into qq_chats (
                 chat_key, name, chat_type, self_uid, self_uin, self_name,
                 peer_uid, peer_uin, avatar, participant_count
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-             ON CONFLICT(chat_key) DO UPDATE SET
+             ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             on conflict(chat_key) do update set
                 name = excluded.name,
                 chat_type = excluded.chat_type,
                 self_uid = excluded.self_uid,
@@ -172,10 +133,10 @@ impl SqliteStore {
         let mut inserted = 0;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT OR IGNORE INTO qq_messages (
+                "insert or ignore into qq_messages (
                     chat_key, msg_id, timestamp, sender_uid, sender_uin, sender_name,
                     message_type, content_json, raw_message, recalled, system
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             )?;
             for message in &chat.messages {
                 let content_json = serde_json::to_string(&message.content)?;
@@ -200,6 +161,12 @@ impl SqliteStore {
             }
         }
         tx.commit()?;
+        debug!(
+            chat_key = %chat_key,
+            messages = chat.messages.len(),
+            inserted,
+            "qq chat upserted"
+        );
         Ok(UpsertStats { inserted })
     }
 
@@ -228,7 +195,7 @@ pub fn chat_key(info: &QqChatInfo) -> String {
 }
 
 fn count(conn: &Connection, table: &str) -> Result<usize, ExtractError> {
-    let count: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+    let count: i64 = conn.query_row(&format!("select count(*) from {table}"), [], |row| {
         row.get(0)
     })?;
     Ok(count as usize)
@@ -270,7 +237,7 @@ mod tests {
         let mut store = SqliteStore::in_memory().unwrap();
         let chat = QqChatExport {
             info: QqChatInfo {
-                name: "群".to_owned(),
+                name: "group".to_owned(),
                 chat_type: QqChatType::Group,
                 self_uid: None,
                 self_uin: None,

@@ -23,6 +23,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
+use tracing::{debug, info};
 
 /// 开发期的 QQ 提取器：读取 `nt_msg_export.db`。
 pub struct DevQqExtractor {
@@ -41,11 +42,16 @@ impl DevQqExtractor {
 
 impl QqExtractor for DevQqExtractor {
     fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError> {
+        info!(
+            export_db = %self.export_db.display(),
+            "qq extraction start"
+        );
         let chats = read_qq(&self.export_db)?;
         let mut inserted = 0;
         for chat in &chats {
             inserted += store.upsert_qq_chat(chat)?.inserted;
         }
+        info!(chats = chats.len(), inserted, "qq extraction finished");
         Ok(ExtractStats {
             inserted,
             skipped_without_server_id: 0,
@@ -55,11 +61,16 @@ impl QqExtractor for DevQqExtractor {
 }
 
 fn read_qq(db_path: &Path) -> Result<Vec<QqChatExport>, ExtractError> {
+    debug!(path = %db_path.display(), "reading qq export");
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut chats: BTreeMap<String, ChatBuilder> = BTreeMap::new();
     load_c2c(&conn, &mut chats)?;
     load_group(&conn, &mut chats)?;
-    Ok(chats.into_values().map(ChatBuilder::finish).collect())
+    debug!(chats = chats.len(), "qq export loaded");
+    Ok(chats
+        .into_values()
+        .map(ChatBuilder::finish)
+        .collect::<Vec<QqChatExport>>())
 }
 
 struct ChatBuilder {
@@ -98,8 +109,8 @@ fn load_c2c(
     chats: &mut BTreeMap<String, ChatBuilder>,
 ) -> Result<(), ExtractError> {
     let mut stmt = conn.prepare(
-        "select msg_id, timestamp, sender_uid, sender_qq, peer_uid, msg_type, text, content \
-         from c2c_messages order by timestamp",
+        r#"select msg_id, timestamp, sender_uid, sender_qq, peer_uid, msg_type, text, content
+       from c2c_messages order by timestamp"#,
     )?;
     let rows = stmt.query_map([], |row| {
         Ok(MessageRow {
@@ -132,8 +143,8 @@ fn load_group(
     chats: &mut BTreeMap<String, ChatBuilder>,
 ) -> Result<(), ExtractError> {
     let mut stmt = conn.prepare(
-        "select msg_id, timestamp, sender_uid, sender_qq, group_id, msg_type, text, content \
-         from group_messages order by timestamp",
+        r#"select msg_id, timestamp, sender_uid, sender_qq, group_id, msg_type, text, content
+       from group_messages order by timestamp"#,
     )?;
     let rows = stmt.query_map([], |row| {
         Ok(MessageRow {
@@ -218,10 +229,10 @@ fn extract_text(text: Option<&str>, content: Option<&str>) -> String {
         return text.to_owned();
     }
     if let Some(segments) = value.get("segments").and_then(Value::as_array) {
-        let joined: String = segments
+        let joined = segments
             .iter()
             .filter_map(|segment| segment.get("text").and_then(Value::as_str))
-            .collect();
+            .collect::<String>();
         if !joined.is_empty() {
             return joined;
         }
@@ -255,14 +266,14 @@ mod tests {
         )
         .unwrap();
         conn.execute(
-            "insert into c2c_messages values (1, 1700000000, 'u1', 123, 'peer1', 1, 'hi', \
-             '{\"type\":\"text\",\"text\":\"hi\"}')",
+            r#"insert into c2c_messages values (1, 1700000000, 'u1', 123, 'peer1', 1, 'hi',
+       '{"type":"text","text":"hi"}')"#,
             [],
         )
         .unwrap();
         conn.execute(
-            "insert into group_messages values (2, 1700000001, 'u2', 456, 'group1', 2, null, \
-             '{\"type\":\"msg_body\",\"segments\":[{\"text\":\"yo\"}]}')",
+            r#"insert into group_messages values (2, 1700000001, 'u2', 456, 'group1', 2, null,
+       '{"type":"msg_body","segments":[{"text":"yo"}]}')"#,
             [],
         )
         .unwrap();
