@@ -177,6 +177,7 @@ pub struct QqMessageElement {
     /// 元素类型。
     #[serde(rename = "type")]
     pub element_type: String,
+
     /// 元素数据，结构随类型而异。
     #[serde(default)]
     pub data: serde_json::Value,
@@ -189,24 +190,31 @@ pub struct QqMessageResource {
     /// 资源类型：image / video / audio / file。
     #[serde(rename = "type", default)]
     pub resource_type: String,
+
     /// 文件名。
     #[serde(default)]
     pub filename: Option<String>,
+
     /// 文件大小（字节）。
     #[serde(default)]
     pub size: Option<u64>,
+
     /// 原始 URL。
     #[serde(default)]
     pub url: Option<String>,
+
     /// 本地路径。
     #[serde(default)]
     pub local_path: Option<String>,
+
     /// 图片宽度。
     #[serde(default)]
     pub width: Option<u32>,
+
     /// 图片高度。
     #[serde(default)]
     pub height: Option<u32>,
+
     /// 音视频时长（秒）。
     #[serde(default)]
     pub duration: Option<f64>,
@@ -219,9 +227,11 @@ pub struct QqMention {
     /// 被提及者 uid。
     #[serde(default)]
     pub uid: String,
+
     /// 被提及者名称。
     #[serde(default)]
     pub name: Option<String>,
+
     /// 提及类型：user / all。
     #[serde(rename = "type", default = "default_mention_type")]
     pub mention_type: String,
@@ -250,6 +260,7 @@ mod tests {
             "recalled": false, "system": false
         });
         let msg = serde_json::from_value::<QqMessage>(v).unwrap();
+
         assert_eq!(msg.message_type, "type_1");
         assert_eq!(msg.content.text, "hello");
         assert_eq!(msg.content.elements[0].element_type, "text");
@@ -261,6 +272,7 @@ mod tests {
     fn element_without_data() {
         let el = serde_json::from_value::<QqMessageElement>(serde_json::json!({"type": "face"}))
             .unwrap();
+
         assert_eq!(el.element_type, "face");
         assert_eq!(el.data, serde_json::Value::Null);
     }

@@ -39,6 +39,7 @@ type ContactNames = (Option<String>, Option<String>);
 pub struct DevWeChatExtractor {
     /// 解密后的 `db_storage` 目录。
     pub db_storage: PathBuf,
+
     /// 当前账号 wxid；为 `None` 时从目录名推断。
     pub self_wxid: Option<String>,
 }
@@ -60,22 +61,27 @@ impl WeChatExtractor for DevWeChatExtractor {
             db_storage = %self.db_storage.display(),
             "wechat extraction start"
         );
+
         let self_wxid = self
             .self_wxid
             .clone()
             .or_else(|| derive_self_wxid(&self.db_storage));
+
         let (messages, skipped_without_server_id) =
             read_wechat(&self.db_storage, self_wxid.as_deref())?;
+
         let upsert = store
             .upsert_wechat_messages(&messages)
             .await
             .map_err(ExtractError::Store)?;
+
         tracing::info!(
             messages = messages.len(),
             skipped_without_server_id,
             inserted = upsert.inserted,
             "wechat extraction finished"
         );
+
         Ok(ExtractStats {
             inserted: upsert.inserted,
             skipped_without_server_id,
@@ -99,21 +105,25 @@ fn read_wechat(
     let contacts = load_contacts(db_storage);
     let sessions = load_sessions(db_storage)?;
     let dbs = open_message_dbs(db_storage)?;
+
     tracing::debug!(
         sessions = sessions.len(),
         message_dbs = dbs.len(),
         "wechat sources loaded"
     );
+
     let mut messages = Vec::new();
     let mut skipped_without_server_id = 0;
 
     for session in &sessions {
         let table = msg_table_name(session);
         let is_group = session.ends_with("@chatroom");
+
         for db in &dbs {
             if !db.tables.contains(&table) {
                 continue;
             }
+
             let sql = format!(
                 r#"
                 select
@@ -128,11 +138,13 @@ fn read_wechat(
             let rows = stmt
                 .query_map([], read_raw_row)
                 .map_err(ExtractError::Sqlite)?;
+
             for raw in rows {
                 let raw = raw.map_err(ExtractError::Sqlite)?;
                 let Ok(local_id) = u64::try_from(raw.local_id) else {
                     continue;
                 };
+
                 // 没有平台消息 ID 的消息不进入模型。
                 let Some(server_id) = raw
                     .server_id
@@ -142,12 +154,15 @@ fn read_wechat(
                     skipped_without_server_id += 1;
                     continue;
                 };
+
                 let sender = raw
                     .real_sender_id
                     .and_then(|id| db.name2id.get(&id).cloned())
                     .unwrap_or_default();
+
                 let is_sender = self_wxid.is_some_and(|me| !sender.is_empty() && sender == me);
                 let (remark, nick_name) = contact_names(&contacts, &sender, session, is_group);
+
                 messages.push(WeChatMessage {
                     local_id,
                     server_id,
@@ -203,6 +218,7 @@ fn load_contacts(root: &Path) -> HashMap<String, ContactNames> {
     let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
         return HashMap::new();
     };
+
     let mut contacts = HashMap::new();
     let Ok(mut stmt) = conn.prepare("select username, remark, nick_name from contact") else {
         return contacts;
@@ -210,6 +226,7 @@ fn load_contacts(root: &Path) -> HashMap<String, ContactNames> {
     let Ok(rows) = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))) else {
         return contacts;
     };
+
     for row in rows.flatten() {
         contacts.insert(row.0, (row.1, row.2));
     }
@@ -220,12 +237,15 @@ fn load_sessions(root: &Path) -> Result<Vec<String>, ExtractError> {
     let path = root.join("session").join("session.db");
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(ExtractError::Sqlite)?;
+
     let mut stmt = conn
         .prepare("select username from sessiontable order by sort_timestamp desc")
         .map_err(ExtractError::Sqlite)?;
+
     let rows = stmt
         .query_map([], |row| row.get(0))
         .map_err(ExtractError::Sqlite)?;
+
     Ok(rows.flatten().collect())
 }
 
@@ -240,18 +260,21 @@ fn open_message_dbs(root: &Path) -> Result<Vec<MessageDb>, ExtractError> {
             .map_err(ExtractError::Sqlite)?;
         let tables = load_tables(&conn)?;
         let name2id = load_name2id(&conn);
+
         dbs.push(MessageDb {
             conn,
             tables,
             name2id,
         });
     }
+
     Ok(dbs)
 }
 
 fn collect_message_dbs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), ExtractError> {
     for entry in fs::read_dir(dir).map_err(ExtractError::Io)? {
         let path = entry.map_err(ExtractError::Io)?.path();
+
         if path.is_dir() {
             collect_message_dbs(&path, out)?;
         } else if path
@@ -294,9 +317,11 @@ fn load_tables(conn: &Connection) -> Result<HashSet<String>, ExtractError> {
     let mut stmt = conn
         .prepare("select name from sqlite_master where type = 'table'")
         .map_err(ExtractError::Sqlite)?;
+
     let rows = stmt
         .query_map([], |row| row.get(0))
         .map_err(ExtractError::Sqlite)?;
+
     Ok(rows
         .flatten()
         .map(|name: String| name.to_lowercase())
@@ -383,6 +408,7 @@ fn decode_content(message_content: Option<Value>, compress_content: Option<Value
             return html_escape::decode_html_entities(&text).into_owned();
         }
     }
+
     for blob in [&compress_content, &message_content].into_iter().flatten() {
         let text = to_text(blob);
         let trimmed = text.trim();
@@ -390,6 +416,7 @@ fn decode_content(message_content: Option<Value>, compress_content: Option<Value
             return html_escape::decode_html_entities(trimmed).into_owned();
         }
     }
+
     String::new()
 }
 
@@ -451,6 +478,7 @@ mod tests {
         message
             .execute("insert into name2id(user_name) values (?1)", [OTHER])
             .unwrap();
+
         message
             .execute_batch(&format!(
                 r#"
@@ -468,6 +496,7 @@ mod tests {
                 msg_table_name(OTHER)
             ))
             .unwrap();
+
         message
             .execute(
                 &format!(
@@ -477,7 +506,9 @@ mod tests {
                 [b"hello".as_slice()],
             )
             .unwrap();
+
         let compressed = zstd::encode_all(b"compressed hi".as_slice(), 0).unwrap();
+
         message
             .execute(
                 &format!(
@@ -487,6 +518,7 @@ mod tests {
                 [compressed],
             )
             .unwrap();
+
         // 没有 server_id 的消息，应被跳过。
         message
             .execute(

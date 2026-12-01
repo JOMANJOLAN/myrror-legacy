@@ -32,8 +32,10 @@ pub trait QqExtractor {
 pub struct ExtractStats {
     /// 新写入的消息数（去重后）。
     pub inserted: usize,
+
     /// 因缺少有效 `server_id` 而跳过的消息数（仅微信）。
     pub skipped_without_server_id: usize,
+
     /// 处理的会话数（仅 QQ）。
     pub chats: usize,
 }

@@ -15,9 +15,11 @@ pub enum ContentItem {
     /// 一条消息（system / user / assistant / tool）。
     #[serde(rename = "message")]
     Message { role: String, content: String },
+
     /// 模型发起的一次工具调用。
     #[serde(rename = "tool_call")]
     ToolCall(ToolCall),
+
     /// 工具的执行结果。
     #[serde(rename = "tool_result")]
     ToolResult {
@@ -33,8 +35,10 @@ pub enum ContentItem {
 pub struct ToolCall {
     /// 模型分配的工具调用 id。
     pub tool_call_id: String,
+
     /// 工具名。
     pub name: String,
+
     /// 调用参数。
     pub arguments: Value,
 }
@@ -44,6 +48,7 @@ pub struct ToolCall {
 pub enum ToolResultStatus {
     /// 成功。
     Success,
+
     /// 失败。
     Error,
 }
@@ -53,12 +58,16 @@ pub enum ToolResultStatus {
 pub struct Event {
     /// 事件 id。
     pub id: String,
+
     /// 所属执行 id。
     pub execution_id: String,
+
     /// 时间戳，unix 秒。
     pub timestamp: i64,
+
     /// 产生者（`user` / `agent` / 工具名等）。
     pub author: String,
+
     /// 事件内容。
     pub content: Vec<ContentItem>,
 }

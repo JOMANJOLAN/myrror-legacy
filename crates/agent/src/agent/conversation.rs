@@ -12,10 +12,13 @@ use uuid::Uuid;
 pub struct Conversation {
     /// 对话 id。
     pub id: String,
+
     /// 已完成的事件。
     pub events: Vec<Event>,
+
     /// 创建时间。
     pub created_at: DateTime<Utc>,
+
     /// 更新时间。
     pub updated_at: DateTime<Utc>,
 }
@@ -30,6 +33,7 @@ impl Conversation {
     /// 新建空对话。
     pub fn new() -> Self {
         let now = Utc::now();
+
         Self {
             id: Uuid::new_v4().to_string(),
             events: Vec::new(),
@@ -41,6 +45,7 @@ impl Conversation {
     /// 用已有事件恢复对话（配合 `store` 的持久化）。
     pub fn from_events(id: impl Into<String>, events: Vec<Event>) -> Self {
         let now = Utc::now();
+
         Self {
             id: id.into(),
             events,

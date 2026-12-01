@@ -14,10 +14,13 @@ use serde::{Deserialize, Serialize};
 pub struct DiaryEntry {
     /// 写作时间，unix 秒。
     pub written_at: i64,
+
     /// 标题，可缺省。
     pub title: Option<String>,
+
     /// 正文。
     pub content: String,
+
     /// 标签。
     pub tags: Vec<String>,
 }

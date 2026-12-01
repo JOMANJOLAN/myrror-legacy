@@ -17,46 +17,57 @@ impl Store {
     /// 打开（或创建）数据库并执行迁移。
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let path = path.as_ref();
+
         tracing::debug!(path = %path.display(), "opening store");
+
         let options = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(true)
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal);
+
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
             .connect_with(options)
             .await
             .map_err(StoreError::Sqlite)?;
+
         sqlx::migrate!("../../migrations")
             .run(&pool)
             .await
             .map_err(StoreError::Migrate)?;
+
         tracing::debug!(path = %path.display(), "store opened and migrated");
+
         Ok(Self { pool })
     }
 
     /// 内存库，适合测试。
     pub async fn in_memory() -> Result<Self, StoreError> {
         tracing::debug!("opening in-memory store");
+
         let options = SqliteConnectOptions::from_str("sqlite::memory:")
             .map_err(StoreError::Sqlite)?
             .foreign_keys(true);
+
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(options)
             .await
             .map_err(StoreError::Sqlite)?;
+
         sqlx::migrate!("../../migrations")
             .run(&pool)
             .await
             .map_err(StoreError::Migrate)?;
+
         Ok(Self { pool })
     }
 
     /// 确保对话行存在。
     pub async fn ensure_conversation(&self, id: &str) -> Result<(), StoreError> {
         let now = chrono::Utc::now().timestamp();
+
         sqlx::query(
             "insert or ignore into conversations (id, created_at, updated_at) values (?, ?, ?)",
         )
@@ -66,6 +77,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(())
     }
 
@@ -76,12 +88,15 @@ impl Store {
         events: &[(String, String)],
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().timestamp();
+
         tracing::debug!(
             conversation_id,
             events = events.len(),
             "appending conversation events"
         );
+
         let mut tx = self.pool.begin().await.map_err(StoreError::Sqlite)?;
+
         for (id, json) in events {
             sqlx::query(
                 "
@@ -97,6 +112,7 @@ impl Store {
             .await
             .map_err(StoreError::Sqlite)?;
         }
+
         sqlx::query(
             "
             update conversations
@@ -109,6 +125,7 @@ impl Store {
         .execute(&mut *tx)
         .await
         .map_err(StoreError::Sqlite)?;
+
         tx.commit().await.map_err(StoreError::Sqlite)?;
         Ok(())
     }
@@ -130,6 +147,7 @@ impl Store {
         .fetch_all(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(rows.into_iter().map(|(json,)| json).collect())
     }
 
@@ -142,7 +160,9 @@ impl Store {
         payload_json: &str,
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().timestamp();
+
         tracing::debug!(execution_id, conversation_id, status, "saving execution");
+
         sqlx::query(
             "
             insert into executions (id, conversation_id, status, payload_json, created_at, updated_at)
@@ -162,6 +182,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(())
     }
 
@@ -181,17 +202,20 @@ impl Store {
         .fetch_optional(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(row)
     }
 
     /// 删除一次执行。
     pub async fn delete_execution(&self, execution_id: &str) -> Result<(), StoreError> {
         tracing::debug!(execution_id, "deleting execution");
+
         sqlx::query("delete from executions where id = ?")
             .bind(execution_id)
             .execute(&self.pool)
             .await
             .map_err(StoreError::Sqlite)?;
+
         Ok(())
     }
 }
@@ -214,6 +238,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         let events = store.load_conversation_events("c1").await.unwrap();
         assert_eq!(events.len(), 2);
     }
@@ -225,9 +250,11 @@ mod tests {
             .save_execution("x1", "c1", "pending", r#"{"step":1}"#)
             .await
             .unwrap();
+
         let loaded = store.load_execution("x1").await.unwrap().unwrap();
         assert_eq!(loaded.0, "c1");
         assert_eq!(loaded.1, r#"{"step":1}"#);
+
         store.delete_execution("x1").await.unwrap();
         assert!(store.load_execution("x1").await.unwrap().is_none());
     }

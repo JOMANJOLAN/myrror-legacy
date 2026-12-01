@@ -14,12 +14,16 @@ use serde::{Deserialize, Serialize};
 pub struct ManualEntry {
     /// 事情发生的时间，unix 秒。与录入时间区分：回忆可能写于很久之后。
     pub happened_at: i64,
+
     /// 标题，可缺省。
     pub title: Option<String>,
+
     /// 发生了什么。
     pub content: String,
+
     /// 涉及的人（人名，非平台 id）。
     pub people: Vec<String>,
+
     /// 标签。
     pub tags: Vec<String>,
 }

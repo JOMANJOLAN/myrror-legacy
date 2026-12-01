@@ -31,18 +31,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let registry = ModelRegistry::from_file("config/models.json")?;
+
     let model_id = env::args()
         .nth(1)
         .or_else(|| env::var("MYRROR_MODEL").ok())
         .or_else(|| registry.models.keys().next().cloned())
         .ok_or("no models in config/models.json")?;
+
     let model_config = registry
         .get(&model_id)
         .ok_or_else(|| format!("model config not found: {model_id}"))?;
+
     let client = build_client(&registry, &model_id)?;
 
     let db_path = env::var("MYRROR_DB").unwrap_or_else(|_| "myrror.db".to_owned());
+
     let store = Arc::new(Store::open(&db_path).await?);
+
     let toolbox = into_toolbox(builtin_tools(Arc::clone(&store)))?;
 
     let instructions = Some(
@@ -54,6 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .into(),
     );
+
     let agent = Agent::new(
         client,
         model_config.model.clone(),
@@ -63,11 +69,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let conversation_id = "main";
+
     let raw_events = store.load_conversation_events(conversation_id).await?;
+
     let events = raw_events
         .iter()
         .map(|json| serde_json::from_str::<Event>(json))
         .collect::<Result<_, _>>()?;
+
     let mut conversation = Conversation::from_events(conversation_id, events);
 
     println!("Myrror (model {model_id}, db {db_path})");
@@ -76,10 +85,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         print!("you> ");
         io::stdout().flush()?;
+
         let mut input = String::new();
         if io::stdin().read_line(&mut input)? == 0 {
             break;
         }
+
         let input = input.trim();
         if input.is_empty() {
             continue;
@@ -89,6 +100,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         let mut outcome = agent.run_turn(&mut conversation, input).await?;
+
         loop {
             match outcome {
                 AgentOutcome::Completed(result) => {
@@ -115,8 +127,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         println!("- {}：{}", name, confirmation_message);
                         print!("approve? (y/n) ");
                         io::stdout().flush()?;
+
                         let mut answer = String::new();
                         io::stdin().read_line(&mut answer)?;
+
                         let approved = answer.trim().eq_ignore_ascii_case("y");
                         confirmations.push(ToolConfirmation {
                             tool_call_id: tool_call_id.clone(),
@@ -125,6 +139,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             modified_arguments: None,
                         });
                     }
+
                     outcome = agent
                         .resume(&mut conversation, pending, confirmations)
                         .await?;

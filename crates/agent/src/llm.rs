@@ -22,10 +22,13 @@ pub use chat_completion::ChatCompletionClient;
 pub enum Role {
     /// 系统提示。
     System,
+
     /// 用户输入。
     User,
+
     /// 模型输出。
     Assistant,
+
     /// 工具结果。
     Tool,
 }
@@ -49,11 +52,14 @@ where
 pub struct ChatMessage {
     /// 角色。
     pub role: Role,
+
     /// 文本内容。
     pub content: Option<String>,
+
     /// 模型发起的工具调用（仅 assistant 消息）。
     #[serde(default)]
     pub tool_calls: Vec<ToolCall>,
+
     /// 工具调用 id（仅 tool 消息）。
     pub tool_call_id: Option<String>,
 }
@@ -105,10 +111,13 @@ impl ChatMessage {
 pub struct ChatRequest {
     /// 模型 id。
     pub model: String,
+
     /// 消息列表。
     pub messages: Vec<ChatMessage>,
+
     /// 可用的工具。
     pub tools: Vec<ToolSpec>,
+
     /// 最大输出 token。
     pub max_tokens: Option<u32>,
 }
@@ -118,8 +127,10 @@ pub struct ChatRequest {
 pub struct ChatResponse {
     /// 文本内容。
     pub content: Option<String>,
+
     /// 工具调用。
     pub tool_calls: Vec<ToolCall>,
+
     /// token 用量。
     pub usage: TokenUsage,
 }
@@ -129,8 +140,10 @@ pub struct ChatResponse {
 pub struct ChatDelta {
     /// 文本增量。
     pub content: Option<String>,
+
     /// 工具调用的增量片段。
     pub tool_calls: Vec<ToolCallDelta>,
+
     /// 最后一个 chunk 可能带 usage。
     pub usage: Option<TokenUsage>,
 }
@@ -140,10 +153,13 @@ pub struct ChatDelta {
 pub struct ToolCallDelta {
     /// 调用序号。
     pub index: u32,
+
     /// 调用 id（通常只出现一次）。
     pub id: Option<String>,
+
     /// 工具名（通常只出现一次）。
     pub name: Option<String>,
+
     /// 参数 JSON 的增量。
     pub arguments: Option<String>,
 }
@@ -156,12 +172,47 @@ pub type ChatStream = Pin<Box<dyn Stream<Item = Result<ChatDelta, AgentError>> +
 pub trait ChatModel: Send + Sync {
     /// 是否支持流式；默认支持。不支持时 Agent 会退回 `complete`。
     fn supports_streaming(&self) -> bool {
-        true
+        false
     }
 
     /// 一次性完成。
     async fn complete(&self, request: ChatRequest) -> Result<ChatResponse, AgentError>;
 
     /// 流式完成。
-    async fn stream(&self, request: ChatRequest) -> Result<ChatStream, AgentError>;
+    async fn stream(&self, request: ChatRequest) -> Result<ChatStream, AgentError> {
+        let ChatResponse {
+            content,
+            tool_calls,
+            usage,
+        } = self.complete(request).await?;
+
+        let tool_calls_delta = tool_calls
+            .into_iter()
+            .enumerate()
+            .map(|(index, tool_call)| {
+                let ToolCall {
+                    tool_call_id,
+                    name,
+                    arguments,
+                } = tool_call;
+
+                let tool_call_delta = ToolCallDelta {
+                    index: index as u32,
+                    id: Some(tool_call_id),
+                    name: Some(name),
+                    arguments: Some(serde_json::to_string(&arguments).map_err(AgentError::Json)?),
+                };
+
+                Ok(tool_call_delta)
+            })
+            .collect::<Result<_, AgentError>>()?;
+
+        let delta = ChatDelta {
+            content,
+            tool_calls: tool_calls_delta,
+            usage: Some(usage),
+        };
+
+        Ok(Box::pin(futures::stream::iter(std::iter::once(Ok(delta)))))
+    }
 }

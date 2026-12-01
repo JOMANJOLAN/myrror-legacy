@@ -22,8 +22,10 @@ pub type State = HashMap<String, Value>;
 pub struct TokenUsage {
     /// 输入 token。
     pub prompt_tokens: u32,
+
     /// 输出 token。
     pub completion_tokens: u32,
+
     /// 总计。
     pub total_tokens: u32,
 }
@@ -61,16 +63,22 @@ impl AddAssign for TokenUsage {
 pub struct ExecutionContext {
     /// 本次执行 id。
     pub execution_id: String,
+
     /// 本次执行产生的事件。
     pub events: Vec<Event>,
+
     /// 执行期间的临时状态。
     pub state: State,
+
     /// 当前步数。
     pub current_step: u32,
+
     /// 最终回答。
     pub final_result: Option<String>,
+
     /// 本次执行的 token 用量。
     pub usage: TokenUsage,
+
     /// 等待用户确认的工具调用。
     pub pending_tool_calls: Vec<PendingToolCall>,
 }

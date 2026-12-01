@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 pub struct PendingToolCall {
     /// 给用户看的确认文案。
     pub confirmation_message: String,
+
     /// 待执行的调用。
     pub tool_call: ToolCall,
 }
@@ -21,10 +22,13 @@ pub struct PendingToolCall {
 pub struct ToolConfirmation {
     /// 对应的工具调用 id。
     pub tool_call_id: String,
+
     /// 拒绝原因。
     pub reason: Option<String>,
+
     /// 是否批准。
     pub approved: bool,
+
     /// 用户修改后的参数。
     pub modified_arguments: Option<Map<String, Value>>,
 }

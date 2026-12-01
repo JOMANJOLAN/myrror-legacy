@@ -24,6 +24,7 @@ use std::{
 pub struct QqChatExport {
     /// 会话信息，必定存在。
     pub info: QqChatInfo,
+
     /// 按时间排序的消息。
     pub messages: Vec<QqMessage>,
 }
@@ -69,6 +70,7 @@ impl QqExtractor for DevQqExtractor {
             export_db = %self.export_db.display(),
             "qq extraction start"
         );
+
         let chats = read_qq(&self.export_db)?;
         let mut inserted = 0;
         for chat in &chats {
@@ -78,7 +80,9 @@ impl QqExtractor for DevQqExtractor {
                 .map_err(ExtractError::Store)?
                 .inserted;
         }
+
         tracing::info!(chats = chats.len(), inserted, "qq extraction finished");
+
         Ok(ExtractStats {
             inserted,
             skipped_without_server_id: 0,
@@ -89,12 +93,16 @@ impl QqExtractor for DevQqExtractor {
 
 fn read_qq(db_path: &Path) -> Result<Vec<QqChatExport>, ExtractError> {
     tracing::debug!(path = %db_path.display(), "reading qq export");
+
     let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(ExtractError::Sqlite)?;
     let mut chats = BTreeMap::new();
+
     load_c2c(&conn, &mut chats)?;
     load_group(&conn, &mut chats)?;
+
     tracing::debug!(chats = chats.len(), "qq export loaded");
+
     Ok(chats.into_values().collect())
 }
 
@@ -110,6 +118,7 @@ fn load_c2c(
             "#,
         )
         .map_err(ExtractError::Sqlite)?;
+
     let rows = stmt
         .query_map([], |row| {
             Ok(MessageRow {
@@ -124,17 +133,22 @@ fn load_c2c(
             })
         })
         .map_err(ExtractError::Sqlite)?;
+
     for row in rows {
         let row = row.map_err(ExtractError::Sqlite)?;
+
         let key = row
             .session_id
             .clone()
             .unwrap_or_else(|| "(unknown)".to_owned());
+
         let builder = chats
             .entry(key.clone())
             .or_insert_with(|| QqChatExport::new(&key, QqChatType::Private));
+
         builder.messages.push(row.into_message());
     }
+
     Ok(())
 }
 
@@ -150,6 +164,7 @@ fn load_group(
             "#,
         )
         .map_err(ExtractError::Sqlite)?;
+
     let rows = stmt
         .query_map([], |row| {
             Ok(MessageRow {
@@ -164,17 +179,22 @@ fn load_group(
             })
         })
         .map_err(ExtractError::Sqlite)?;
+
     for row in rows {
         let row = row.map_err(ExtractError::Sqlite)?;
+
         let key = row
             .session_id
             .clone()
             .unwrap_or_else(|| "(unknown)".to_owned());
+
         let builder = chats
             .entry(key.clone())
             .or_insert_with(|| QqChatExport::new(&key, QqChatType::Group));
+
         builder.messages.push(row.into_message());
     }
+
     Ok(())
 }
 
@@ -196,6 +216,7 @@ impl MessageRow {
             .content
             .as_deref()
             .and_then(|content| serde_json::from_str(content).ok());
+
         QqMessage {
             id: self.msg_id.to_string(),
             seq: String::new(),
@@ -225,15 +246,18 @@ fn extract_text(text: Option<&str>, content: Option<&str>) -> String {
     if let Some(text) = text.filter(|text| !text.is_empty()) {
         return text.into();
     }
+
     let Some(content) = content else {
         return String::new();
     };
     let Ok(value) = serde_json::from_str::<Value>(content) else {
         return String::new();
     };
+
     if let Some(text) = value.get("text").and_then(Value::as_str) {
         return text.into();
     }
+
     if let Some(segments) = value.get("segments").and_then(Value::as_array) {
         let joined = segments
             .iter()
@@ -243,6 +267,7 @@ fn extract_text(text: Option<&str>, content: Option<&str>) -> String {
             return joined;
         }
     }
+
     if value.get("type").and_then(Value::as_str) == Some("contact") {
         return value
             .get("remark")
@@ -251,6 +276,7 @@ fn extract_text(text: Option<&str>, content: Option<&str>) -> String {
             .unwrap_or("")
             .to_owned();
     }
+
     String::new()
 }
 
@@ -260,6 +286,7 @@ mod tests {
 
     fn setup(path: &Path) {
         let conn = Connection::open(path).unwrap();
+
         conn.execute_batch(
             "
             create table c2c_messages(
@@ -273,6 +300,7 @@ mod tests {
             ",
         )
         .unwrap();
+
         conn.execute(
             r#"
             insert into c2c_messages
@@ -281,6 +309,7 @@ mod tests {
             [],
         )
         .unwrap();
+
         conn.execute(
             r#"
             insert into group_messages

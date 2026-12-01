@@ -51,11 +51,13 @@ impl Store {
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().timestamp();
         let evidence_json = serde_json::to_string(evidence).map_err(StoreError::Json)?;
+
         tracing::debug!(
             observation_id = %id,
             evidence = evidence.len(),
             "saving observation"
         );
+
         sqlx::query(
             "
             insert into observations (id, text, evidence_json, status, created_at, updated_at)
@@ -70,6 +72,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(Observation {
             id,
             text: text.into(),
@@ -94,6 +97,7 @@ impl Store {
         .fetch_all(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         rows.into_iter().map(observation_from_row).collect()
     }
 
@@ -104,7 +108,9 @@ impl Store {
             text_chars = text.chars().count(),
             "revising observation"
         );
+
         let now = Utc::now().timestamp();
+
         sqlx::query(
             "update observations
              set text = ?, updated_at = ?
@@ -116,6 +122,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(())
     }
 
@@ -123,6 +130,7 @@ impl Store {
     pub async fn retract_observation(&self, id: &str) -> Result<(), StoreError> {
         tracing::debug!(observation_id = id, "retracting observation");
         let now = Utc::now().timestamp();
+
         sqlx::query(
             "
             update observations
@@ -135,6 +143,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(())
     }
 
@@ -146,6 +155,7 @@ impl Store {
     ) -> Result<ActionItem, StoreError> {
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().timestamp();
+
         sqlx::query(
             "
             insert into actions (id, text, status, created_at, due_at, result)
@@ -159,6 +169,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(ActionItem {
             id,
             text: text.into(),
@@ -183,6 +194,7 @@ impl Store {
         .fetch_all(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         rows.into_iter().map(action_from_row).collect()
     }
 
@@ -200,6 +212,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(())
     }
 
@@ -213,12 +226,14 @@ impl Store {
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().timestamp();
         let evidence_json = serde_json::to_string(evidence).map_err(StoreError::Json)?;
+
         tracing::debug!(
             profile_id = %id,
             person_key,
             evidence = evidence.len(),
             "saving profile fact"
         );
+
         sqlx::query(
             "
             insert into profile_facts (id, person_key, fact, evidence_json, created_at, updated_at)
@@ -234,6 +249,7 @@ impl Store {
         .execute(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         Ok(ProfileFact {
             id,
             person_key: person_key.into(),
@@ -265,6 +281,7 @@ impl Store {
             .fetch_all(&self.pool)
             .await
             .map_err(StoreError::Sqlite)?,
+
             None => sqlx::query_as(
                 "
                     select id, person_key, fact, evidence_json, created_at, updated_at
@@ -278,6 +295,7 @@ impl Store {
             .await
             .map_err(StoreError::Sqlite)?,
         };
+
         rows.into_iter().map(profile_from_row).collect()
     }
 }
@@ -350,6 +368,7 @@ mod tests {
             .await
             .unwrap();
         let listed = store.list_observations(10).await.unwrap();
+
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, saved.id);
         assert_eq!(listed[0].evidence, evidence);
@@ -359,7 +378,9 @@ mod tests {
             .await
             .unwrap();
         store.retract_observation(&saved.id).await.unwrap();
+
         let listed = store.list_observations(10).await.unwrap();
+
         assert_eq!(listed[0].text, "revised observation");
         assert_eq!(listed[0].status, ObservationStatus::Retracted);
     }
@@ -371,6 +392,7 @@ mod tests {
             .save_profile_fact("wxid_a", "cares about boundaries", &[])
             .await
             .unwrap();
+
         let listed = store.list_profile_facts(Some("wxid_a"), 10).await.unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].fact, "cares about boundaries");

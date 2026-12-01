@@ -49,16 +49,19 @@ pub enum AgentOutcome {
 /// 不持有对话；`Conversation` 由调用方传入。
 pub struct Agent {
     client: Arc<dyn ChatModel>,
-    model: String,
 
+    model: String,
     instructions: Option<String>,
+
     toolbox: Arc<ToolBox>,
     store: Arc<Store>,
+
     max_steps: u32,
     streaming: bool,
 
     before_tool_callbacks: Vec<Arc<dyn BeforeToolCallback>>,
     after_tool_callbacks: Vec<Arc<dyn AfterToolCallback>>,
+
     before_llm_callbacks: Vec<Arc<dyn BeforeLlmCallback>>,
     after_llm_callbacks: Vec<Arc<dyn AfterLlmCallback>>,
 }
@@ -75,14 +78,19 @@ impl Agent {
         let streaming = client.supports_streaming();
         Self {
             client,
+
             model: model.into(),
             instructions,
+
             toolbox: Arc::new(toolbox),
             store,
+
             max_steps: 10,
             streaming,
+
             before_tool_callbacks: Vec::new(),
             after_tool_callbacks: Vec::new(),
+
             before_llm_callbacks: Vec::new(),
             after_llm_callbacks: Vec::new(),
         }
@@ -155,16 +163,19 @@ impl Agent {
             input_chars = user_input.chars().count(),
             "agent turn start"
         );
+
         let mut context = ExecutionContext::new();
         let execution_id = context.execution_id.clone();
+
         context.add_event(Event::new(
             execution_id,
             "user",
             vec![ContentItem::Message {
-                role: "user".to_owned(),
-                content: user_input.to_owned(),
+                role: "user".into(),
+                content: user_input.into(),
             }],
         ));
+
         self.drive(conversation, context, None, on_delta).await
     }
 
@@ -222,6 +233,7 @@ impl Agent {
             .ensure_conversation(&conversation.id)
             .await
             .map_err(AgentError::Store)?;
+
         tracing::debug!(
             conversation = %conversation.id,
             execution_id = %context.execution_id,
@@ -235,6 +247,7 @@ impl Agent {
                     max_steps = self.max_steps,
                     "max steps reached"
                 );
+
                 return Err(AgentError::Run(format!(
                     "max steps exceeded: {}",
                     self.max_steps
@@ -243,15 +256,18 @@ impl Agent {
 
             let messages = self.build_messages(conversation, &context);
             let tools = self.toolbox.values().map(|tool| tool.spec()).collect();
+
             let mut request = ChatRequest {
                 model: self.model.clone(),
                 messages,
                 tools,
                 max_tokens: None,
             };
+
             for callback in &self.before_llm_callbacks {
                 callback.call(&context, &mut request).await;
             }
+
             tracing::debug!(
                 model = %self.model,
                 step = context.current_step,
@@ -278,10 +294,13 @@ impl Agent {
                 }
                 response
             };
+
             for callback in &self.after_llm_callbacks {
                 callback.call(&context, &response).await;
             }
+
             context.usage += response.usage;
+
             tracing::debug!(
                 step = context.current_step,
                 tool_calls = response.tool_calls.len(),
@@ -291,6 +310,7 @@ impl Agent {
 
             let execution_id = context.execution_id.clone();
             let mut items = Vec::new();
+
             if let Some(content) = response
                 .content
                 .as_ref()
@@ -301,6 +321,7 @@ impl Agent {
                     content: content.clone(),
                 });
             }
+
             for call in &response.tool_calls {
                 items.push(ContentItem::ToolCall(call.clone()));
             }
@@ -310,63 +331,78 @@ impl Agent {
                 let output = response.content.unwrap_or_default();
                 context.final_result = Some(output.clone());
                 self.commit(conversation, &context).await?;
+
                 if let Some(id) = resumed {
                     self.store
                         .delete_execution(&id)
                         .await
                         .map_err(AgentError::Store)?;
                 }
+
                 tracing::info!(
                     steps = context.current_step,
                     total_tokens = context.usage.total_tokens,
                     "agent completed"
                 );
+
                 return Ok(AgentOutcome::Completed(AgentResult { output, context }));
             }
 
             for call in response.tool_calls {
                 let Some(tool) = self.toolbox.get(&call.name) else {
                     tracing::warn!(tool = %call.name, "tool not found");
+
                     let event = tool_result_event(
                         &context,
                         &call,
                         ToolResultStatus::Error,
                         format!("tool not found: {}", call.name),
                     );
+
                     context.add_event(event);
                     continue;
                 };
+
                 if tool.requires_confirmation() {
                     tracing::debug!(tool = %call.name, "tool awaiting confirmation");
+
                     context.pending_tool_calls.push(PendingToolCall {
                         confirmation_message: tool.confirmation_message(&call.arguments),
                         tool_call: call,
                     });
+
                     continue;
                 }
+
                 tracing::debug!(tool = %call.name, "executing tool");
+
                 let (status, content) = self.execute_tool(tool.as_ref(), &call, &context).await;
+
                 tracing::debug!(
                     tool = %call.name,
                     status = ?status,
                     chars = content.chars().count(),
                     "tool result"
                 );
+
                 let event = tool_result_event(&context, &call, status, content);
                 context.add_event(event);
             }
 
             if !context.pending_tool_calls.is_empty() {
                 let payload = serde_json::to_string(&context).map_err(AgentError::Json)?;
+
                 self.store
                     .save_execution(&context.execution_id, &conversation.id, "pending", &payload)
                     .await
                     .map_err(AgentError::Store)?;
+
                 tracing::info!(
                     execution_id = %context.execution_id,
                     pending = context.pending_tool_calls.len(),
                     "waiting for confirmation"
                 );
+
                 return Ok(AgentOutcome::Pending(context));
             }
 
@@ -380,6 +416,7 @@ impl Agent {
         confirmations: Vec<ToolConfirmation>,
     ) -> Result<(), AgentError> {
         let pending = std::mem::take(&mut context.pending_tool_calls);
+
         for PendingToolCall { tool_call, .. } in pending {
             let confirmation = confirmations
                 .iter()
@@ -387,22 +424,26 @@ impl Agent {
 
             let Some(confirmation) = confirmation else {
                 tracing::warn!(tool = %tool_call.name, "missing confirmation, denied");
+
                 let event = tool_result_event(
                     context,
                     &tool_call,
                     ToolResultStatus::Error,
-                    "missing confirmation; denied by default".to_owned(),
+                    "missing confirmation; denied by default".into(),
                 );
+
                 context.add_event(event);
                 continue;
             };
 
             if !confirmation.approved {
                 tracing::info!(tool = %tool_call.name, "tool denied by user");
+
                 let reason = confirmation
                     .reason
                     .clone()
-                    .unwrap_or_else(|| "denied by user".to_owned());
+                    .unwrap_or_else(|| "denied by user".into());
+
                 let event = tool_result_event(context, &tool_call, ToolResultStatus::Error, reason);
                 context.add_event(event);
                 continue;
@@ -414,6 +455,7 @@ impl Agent {
                 .as_ref()
                 .map(|map| Value::Object(map.clone()))
                 .unwrap_or_else(|| tool_call.arguments.clone());
+
             let call = ToolCall {
                 tool_call_id: tool_call.tool_call_id.clone(),
                 name: tool_call.name.clone(),
@@ -422,26 +464,33 @@ impl Agent {
 
             let Some(tool) = self.toolbox.get(&call.name) else {
                 tracing::warn!(tool = %call.name, "tool not found after approval");
+
                 let event = tool_result_event(
                     context,
                     &call,
                     ToolResultStatus::Error,
                     format!("tool not found: {}", call.name),
                 );
+
                 context.add_event(event);
                 continue;
             };
+
             tracing::debug!(tool = %call.name, "executing approved tool");
+
             let (status, content) = self.execute_tool(tool.as_ref(), &call, context).await;
+
             tracing::debug!(
                 tool = %call.name,
                 status = ?status,
                 chars = content.chars().count(),
                 "tool result"
             );
+
             let event = tool_result_event(context, &call, status, content);
             context.add_event(event);
         }
+
         Ok(())
     }
 
@@ -456,6 +505,7 @@ impl Agent {
             name: &call.name,
             arguments: &call.arguments,
         };
+
         for callback in &self.before_tool_callbacks {
             if let Some(reason) = callback.call(context, view).await {
                 return (ToolResultStatus::Error, reason);
@@ -474,11 +524,13 @@ impl Agent {
                 status,
                 content: &content,
             };
+
             if let Some((new_status, new_content)) = callback.call(context, view).await {
                 status = new_status;
                 content = new_content;
             }
         }
+
         (status, content)
     }
 
@@ -501,6 +553,7 @@ impl Agent {
             if let Some(value) = delta.usage {
                 usage = value;
             }
+
             for call in delta.tool_calls {
                 let accumulator = calls.entry(call.index).or_default();
                 if let Some(id) = call.id {
@@ -520,12 +573,14 @@ impl Agent {
             .filter_map(|accumulator| {
                 let id = accumulator.id?;
                 let name = accumulator.name?;
+
                 let arguments = if accumulator.arguments.is_empty() {
                     Value::Null
                 } else {
                     serde_json::from_str::<Value>(&accumulator.arguments)
                         .unwrap_or(Value::String(accumulator.arguments))
                 };
+
                 Some(ToolCall {
                     tool_call_id: id,
                     name,
@@ -539,23 +594,28 @@ impl Agent {
             tool_calls = tool_calls.len(),
             "stream finished"
         );
+
         Ok(ChatResponse {
             content: (!content.is_empty()).then_some(content),
             tool_calls,
             usage,
         })
     }
+
     fn build_messages(
         &self,
         conversation: &Conversation,
         context: &ExecutionContext,
     ) -> Vec<ChatMessage> {
         let mut messages = Vec::new();
+
         if let Some(instructions) = &self.instructions {
             messages.push(ChatMessage::system(instructions.clone()));
         }
+
         append_events(&conversation.events, &mut messages);
         append_events(&context.events, &mut messages);
+
         messages
     }
 
@@ -569,18 +629,23 @@ impl Agent {
             events = context.events.len(),
             "committing conversation events"
         );
+
         let mut pairs = Vec::new();
+
         for event in &context.events {
             pairs.push((
                 event.id.clone(),
                 serde_json::to_string(event).map_err(AgentError::Json)?,
             ));
+
             conversation.add_event(event.clone());
         }
+
         self.store
             .append_conversation_events(&conversation.id, &pairs)
             .await
             .map_err(AgentError::Store)?;
+
         Ok(())
     }
 }
@@ -626,6 +691,7 @@ fn append_events(events: &[Event], messages: &mut Vec<ChatMessage>) {
         } else if let Some(content) = assistant_content {
             messages.push(ChatMessage::assistant(Some(content), Vec::new()));
         }
+
         messages.extend(others);
     }
 }
@@ -653,7 +719,7 @@ mod tests {
     use super::*;
     use crate::{
         llm::{ChatDelta, ChatResponse, ChatStream},
-        tools::tool::ToolSpec,
+        tools::{into_toolbox, tool::ToolSpec},
     };
     use futures::stream;
     use std::{collections::VecDeque, sync::Mutex};
@@ -681,12 +747,12 @@ mod tests {
                 .lock()
                 .unwrap()
                 .pop_front()
-                .ok_or_else(|| AgentError::Llm("no queued response".to_owned()))
+                .ok_or_else(|| AgentError::Run("no queued response".into()))
         }
 
         async fn stream(&self, _request: ChatRequest) -> Result<ChatStream, AgentError> {
             Err(AgentError::NotImplemented(
-                "streaming not implemented in tests".to_owned(),
+                "streaming not implemented in tests".into(),
             ))
         }
     }
@@ -701,9 +767,13 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ChatModel for StreamingModel {
+        fn supports_streaming(&self) -> bool {
+            true
+        }
+
         async fn complete(&self, _request: ChatRequest) -> Result<ChatResponse, AgentError> {
-            Err(AgentError::Llm(
-                "test model does not support complete".to_owned(),
+            Err(AgentError::Run(
+                "test model does not support complete".into(),
             ))
         }
 
@@ -733,7 +803,7 @@ mod tests {
             _arguments: &Value,
             _context: &ExecutionContext,
         ) -> Result<String, AgentError> {
-            Ok("echo-ok".to_owned())
+            Ok("echo-ok".into())
         }
 
         fn requires_confirmation(&self) -> bool {
@@ -742,8 +812,8 @@ mod tests {
 
         fn spec(&self) -> ToolSpec {
             ToolSpec {
-                name: self.name().to_owned(),
-                description: self.description().to_owned(),
+                name: self.name().into(),
+                description: self.description().into(),
                 parameters: self.parameters(),
             }
         }
@@ -751,7 +821,7 @@ mod tests {
 
     fn chat_response(content: &str) -> ChatResponse {
         ChatResponse {
-            content: Some(content.to_owned()),
+            content: Some(content.into()),
             tool_calls: Vec::new(),
             usage: Default::default(),
         }
@@ -761,8 +831,8 @@ mod tests {
         ChatResponse {
             content: None,
             tool_calls: vec![ToolCall {
-                tool_call_id: "call-1".to_owned(),
-                name: "echo".to_owned(),
+                tool_call_id: "call-1".into(),
+                name: "echo".into(),
                 arguments: serde_json::json!({}),
             }],
             usage: Default::default(),
@@ -776,6 +846,7 @@ mod tests {
         let store = Arc::new(Store::in_memory().await.unwrap());
         let model: Arc<dyn ChatModel> = Arc::new(FakeModel::new(responses));
         let agent = Agent::new(model, "fake", None, toolbox, Arc::clone(&store));
+
         (agent, store, Conversation::new())
     }
 
@@ -798,14 +869,15 @@ mod tests {
     async fn after_llm_callback_sees_response() {
         let (agent, _store, mut conversation) =
             setup(vec![chat_response("hello")], ToolBox::new()).await;
+
         let callback = Arc::new(RecordingCallback::default());
         let agent = agent.with_after_llm_callback(callback.clone());
 
         let outcome = agent.run_turn(&mut conversation, "ping").await.unwrap();
-
         assert!(matches!(outcome, AgentOutcome::Completed(_)));
+
         let seen = callback.seen.lock().unwrap();
-        assert_eq!(seen.as_slice(), ["hello".to_owned()]);
+        assert_eq!(seen.as_slice(), ["hello"]);
     }
 
     #[tokio::test]
@@ -814,18 +886,20 @@ mod tests {
         let model: Arc<dyn ChatModel> = Arc::new(StreamingModel {
             deltas: vec![
                 ChatDelta {
-                    content: Some("he".to_owned()),
+                    content: Some("he".into()),
                     tool_calls: Vec::new(),
                     usage: None,
                 },
                 ChatDelta {
-                    content: Some("llo".to_owned()),
+                    content: Some("llo".into()),
                     tool_calls: Vec::new(),
                     usage: None,
                 },
             ],
         });
+
         let agent = Agent::new(model, "fake", None, ToolBox::new(), store);
+
         let mut conversation = Conversation::new();
         let mut collected = String::new();
 
@@ -837,6 +911,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(collected, "hello");
+
         match outcome {
             AgentOutcome::Completed(result) => assert_eq!(result.output, "hello"),
             AgentOutcome::Pending(_) => panic!("should not wait for confirmation"),
@@ -847,12 +922,14 @@ mod tests {
     async fn completes_and_persists() {
         let (agent, store, mut conversation) =
             setup(vec![chat_response("hello")], ToolBox::new()).await;
+
         let outcome = agent.run_turn(&mut conversation, "ping").await.unwrap();
         match outcome {
             AgentOutcome::Completed(result) => assert_eq!(result.output, "hello"),
             AgentOutcome::Pending(_) => panic!("should not wait for confirmation"),
         }
         assert!(!conversation.events.is_empty());
+
         let events = store
             .load_conversation_events(&conversation.id)
             .await
@@ -862,18 +939,21 @@ mod tests {
 
     #[tokio::test]
     async fn executes_tool_and_continues() {
-        let toolbox =
-            crate::tools::into_toolbox(vec![Box::new(EchoTool { confirm: false })]).unwrap();
+        let toolbox = into_toolbox(vec![Box::new(EchoTool { confirm: false })]).unwrap();
+
         let (agent, _, mut conversation) =
             setup(vec![tool_call_response(), chat_response("done")], toolbox).await;
+
         let outcome = agent
             .run_turn(&mut conversation, "use the tool")
             .await
             .unwrap();
+
         match outcome {
             AgentOutcome::Completed(result) => assert_eq!(result.output, "done"),
             AgentOutcome::Pending(_) => panic!("should not wait for confirmation"),
         }
+
         assert!(conversation.events.iter().any(|event| {
             event
                 .content
@@ -884,8 +964,7 @@ mod tests {
 
     #[tokio::test]
     async fn pauses_for_confirmation_and_resumes() {
-        let toolbox =
-            crate::tools::into_toolbox(vec![Box::new(EchoTool { confirm: true })]).unwrap();
+        let toolbox = into_toolbox(vec![Box::new(EchoTool { confirm: true })]).unwrap();
         let (agent, store, mut conversation) = setup(
             vec![tool_call_response(), chat_response("confirmed")],
             toolbox,
@@ -901,6 +980,7 @@ mod tests {
             AgentOutcome::Completed(_) => panic!("should wait for confirmation"),
         };
         assert_eq!(pending.pending_tool_calls.len(), 1);
+
         let saved = store.load_execution(&pending.execution_id).await.unwrap();
         assert!(saved.is_some());
 
@@ -909,7 +989,7 @@ mod tests {
                 &mut conversation,
                 pending,
                 vec![ToolConfirmation {
-                    tool_call_id: "call-1".to_owned(),
+                    tool_call_id: "call-1".into(),
                     reason: None,
                     approved: true,
                     modified_arguments: None,
@@ -917,6 +997,7 @@ mod tests {
             )
             .await
             .unwrap();
+
         match outcome {
             AgentOutcome::Completed(result) => assert_eq!(result.output, "confirmed"),
             AgentOutcome::Pending(_) => panic!("should not wait again after confirmation"),
@@ -925,7 +1006,7 @@ mod tests {
 
     #[test]
     fn duplicate_tool_names_are_rejected() {
-        let result = crate::tools::into_toolbox(vec![
+        let result = into_toolbox(vec![
             Box::new(EchoTool { confirm: false }),
             Box::new(EchoTool { confirm: false }),
         ]);

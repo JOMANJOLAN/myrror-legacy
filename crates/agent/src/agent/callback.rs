@@ -13,8 +13,10 @@ use serde_json::Value;
 pub struct ToolCallView<'a> {
     /// 调用 id。
     pub tool_call_id: &'a str,
+
     /// 工具名。
     pub name: &'a str,
+
     /// 参数。
     pub arguments: &'a Value,
 }
@@ -24,10 +26,13 @@ pub struct ToolCallView<'a> {
 pub struct ToolResultView<'a> {
     /// 调用 id。
     pub tool_call_id: &'a str,
+
     /// 工具名。
     pub name: &'a str,
+
     /// 结果状态。
     pub status: ToolResultStatus,
+
     /// 结果内容。
     pub content: &'a str,
 }

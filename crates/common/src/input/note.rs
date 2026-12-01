@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 pub struct Note {
     /// 记录时间，unix 秒。
     pub created_at: i64,
+
     /// 内容。
     pub content: String,
+
     /// 标签。
     pub tags: Vec<String>,
 }
@@ -29,6 +31,7 @@ mod tests {
     fn schema_has_expected_fields() {
         let schema = serde_json::to_value(schemars::schema_for!(Note)).unwrap();
         let props = schema.get("properties").unwrap();
+
         assert!(props.get("created_at").is_some());
         assert!(props.get("content").is_some());
         assert!(props.get("tags").is_some());

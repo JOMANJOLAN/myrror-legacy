@@ -23,21 +23,27 @@ pub enum Protocol {
 pub struct ModelConfig {
     /// 实际模型 id。
     pub model: String,
+
     /// 协议。
     #[serde(default)]
     pub protocol: Protocol,
+
     /// 自定义 base URL。
     #[serde(default)]
     pub base_url: Option<String>,
+
     /// 直接的 API key（本地配置，文件不应提交）。
     #[serde(default)]
     pub api_key: Option<String>,
+
     /// 保存 API key 的环境变量名；优先于 `api_key`。
     #[serde(default)]
     pub api_key_env: Option<String>,
+
     /// 额外请求字段；按操作名存放，例如 `Agent::run`。
     #[serde(default)]
     pub extra_body: Option<Value>,
+
     /// 是否使用流式；`None` 视为 `false`（验证阶段默认非流式），显式设 `true` 才启用。
     #[serde(default)]
     pub stream: Option<bool>,
@@ -47,16 +53,22 @@ pub struct ModelConfig {
 #[derive(Deserialize)]
 struct ProviderEntry {
     models: Vec<String>,
+
     #[serde(default)]
     protocol: Protocol,
+
     #[serde(default)]
     base_url: Option<String>,
+
     #[serde(default)]
     api_key: Option<String>,
+
     #[serde(default)]
     api_key_env: Option<String>,
+
     #[serde(default)]
     extra_body: Option<Value>,
+
     #[serde(default)]
     stream: Option<bool>,
 }
@@ -79,11 +91,14 @@ impl ModelRegistry {
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, AgentError> {
         let text = std::fs::read_to_string(path).map_err(AgentError::Io)?;
         let value = serde_json::from_str(&text).map_err(AgentError::Json)?;
+
         let models = match value {
             Value::Array(items) => {
                 let entries = serde_json::from_value::<Vec<ProviderEntry>>(Value::Array(items))
                     .map_err(AgentError::Json)?;
+
                 let mut models = HashMap::new();
+
                 for entry in entries {
                     for id in entry.models {
                         models.insert(
@@ -107,7 +122,7 @@ impl ModelRegistry {
                     Some(Value::Object(mapping)) => mapping,
                     Some(_) => {
                         return Err(AgentError::Config(
-                            "models field must be a model mapping".to_owned(),
+                            "models field must be a model mapping".into(),
                         ));
                     }
                     None => object,
@@ -116,10 +131,11 @@ impl ModelRegistry {
             }
             _ => {
                 return Err(AgentError::Config(
-                    "model config must be an array or object".to_owned(),
+                    "model config must be an array or object".into(),
                 ));
             }
         };
+
         Ok(Self { models })
     }
 
@@ -152,12 +168,15 @@ mod tests {
                 }
             ]"#,
         );
+
         let registry = ModelRegistry::from_file(&path).unwrap();
         let m1 = registry.get("m1").unwrap();
+
         assert_eq!(m1.model, "m1");
         assert_eq!(m1.base_url.as_deref(), Some("https://example.test"));
         assert_eq!(m1.api_key.as_deref(), Some("k"));
         assert!(registry.get("m2").is_some());
+
         let _ = std::fs::remove_file(&path);
     }
 
@@ -167,8 +186,10 @@ mod tests {
             "models-map",
             r#"{"models":{"m":{"model":"gpt-test","protocol":"chat_completions"}}}"#,
         );
+
         let registry = ModelRegistry::from_file(&path).unwrap();
         assert_eq!(registry.get("m").unwrap().model, "gpt-test");
+
         let _ = std::fs::remove_file(&path);
     }
 }

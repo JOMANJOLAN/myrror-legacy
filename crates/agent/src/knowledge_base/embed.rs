@@ -16,6 +16,7 @@ pub trait Embedder: Send + Sync {
 pub struct EmbedderConfig {
     /// 模型名。
     pub model: String,
+
     /// 向量维度。
     pub dimension: usize,
 }

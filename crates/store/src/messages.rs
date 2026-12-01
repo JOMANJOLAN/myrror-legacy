@@ -2,6 +2,7 @@
 
 use crate::{error::StoreError, model::StoredMessage, store::Store};
 use myrror_common::MessageRef;
+use serde_json::Value;
 
 #[derive(sqlx::FromRow)]
 struct WeChatRow {
@@ -50,6 +51,7 @@ impl Store {
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(StoreError::Sqlite)?;
+
                 Ok(row.map(wechat_message))
             }
             MessageRef::Qq { chat_key, msg_id } => {
@@ -66,6 +68,7 @@ impl Store {
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(StoreError::Sqlite)?;
+
                 Ok(row.map(qq_message))
             }
         }
@@ -102,6 +105,7 @@ impl Store {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(StoreError::Sqlite)?;
+
                 let after_rows = sqlx::query_as(
                     "
                     select talker_id, server_id, msg_type, is_sender, timestamp,
@@ -118,6 +122,7 @@ impl Store {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(StoreError::Sqlite)?;
+
                 for row in before_rows.into_iter().chain(after_rows) {
                     messages.push(wechat_message(row));
                 }
@@ -139,6 +144,7 @@ impl Store {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(StoreError::Sqlite)?;
+
                 let after_rows = sqlx::query_as(
                     "
                     select chat_key, msg_id, timestamp, sender_name,
@@ -155,6 +161,7 @@ impl Store {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(StoreError::Sqlite)?;
+
                 for row in before_rows.into_iter().chain(after_rows) {
                     messages.push(qq_message(row));
                 }
@@ -172,11 +179,13 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<StoredMessage>, StoreError> {
         let pattern = format!("%{}%", escape_like(query));
+
         tracing::debug!(
             query_chars = query.chars().count(),
             limit,
             "searching messages"
         );
+
         let wechat_rows = sqlx::query_as(
             r#"
             select talker_id, server_id, msg_type, is_sender, timestamp,
@@ -192,6 +201,7 @@ impl Store {
         .fetch_all(&self.pool)
         .await
         .map_err(StoreError::Sqlite)?;
+
         let qq_rows = sqlx::query_as(
             r#"
             select chat_key, msg_id, timestamp, sender_name,
@@ -215,9 +225,12 @@ impl Store {
         for row in qq_rows {
             messages.push(qq_message(row));
         }
+
         messages.sort_by_key(|message| std::cmp::Reverse(message.timestamp));
         messages.truncate(limit);
+
         tracing::debug!(hits = messages.len(), "search finished");
+
         Ok(messages)
     }
 }
@@ -231,6 +244,7 @@ fn wechat_message(row: WeChatRow) -> StoredMessage {
             .or(row.nick_name)
             .unwrap_or_else(|| row.talker_id.clone())
     };
+
     StoredMessage {
         reference: MessageRef::WeChat {
             talker_id: row.talker_id.clone(),
@@ -259,8 +273,6 @@ fn qq_message(row: QqRow) -> StoredMessage {
 }
 
 fn extract_text(content_json: &str) -> String {
-    use serde_json::Value;
-
     let Ok(value) = serde_json::from_str::<Value>(content_json) else {
         return String::new();
     };
@@ -276,6 +288,7 @@ fn extract_text(content_json: &str) -> String {
             return joined;
         }
     }
+
     String::new()
 }
 
@@ -304,12 +317,14 @@ mod tests {
         .execute(&store.pool)
         .await
         .unwrap();
+
         sqlx::query(
             "insert into qq_chats (chat_key, name, chat_type) values ('group1', 'group', 'group')",
         )
         .execute(&store.pool)
         .await
         .unwrap();
+
         sqlx::query(
             r#"
             insert into qq_messages (
@@ -347,6 +362,7 @@ mod tests {
     async fn searches_both_sources() {
         let store = Store::in_memory().await.unwrap();
         seed(&store).await;
+
         let hits = store.search_messages("安慰", 10).await.unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].text, "需要安慰");

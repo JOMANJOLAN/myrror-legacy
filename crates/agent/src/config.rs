@@ -7,10 +7,13 @@ use std::path::PathBuf;
 pub struct AgentConfig {
     /// 模型 id，对应 `llm_router` 里的配置。
     pub model: String,
+
     /// 模型配置文件路径。
     pub models_file: PathBuf,
+
     /// 单次执行的最大步数。
     pub max_steps: u32,
+
     /// 系统提示词。
     pub instructions: Option<String>,
 }

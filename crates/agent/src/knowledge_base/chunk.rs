@@ -9,11 +9,14 @@ use serde_json::Value;
 pub struct Chunk {
     /// 块 id。
     pub id: String,
+
     /// 文本。
     pub text: String,
+
     /// 来源（会话、时间范围）。
     #[serde(default)]
     pub source: Option<ChunkSource>,
+
     /// 额外元数据。
     #[serde(default)]
     pub metadata: Value,
@@ -38,8 +41,10 @@ impl Chunk {
 pub struct ChunkSource {
     /// 块包含的消息引用。
     pub refs: Vec<MessageRef>,
+
     /// 起始时间，unix 秒。
     pub start_timestamp: i64,
+
     /// 结束时间，unix 秒。
     pub end_timestamp: i64,
 }

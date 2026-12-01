@@ -15,6 +15,7 @@ pub fn build_client(
     let config = registry
         .get(model_id)
         .ok_or_else(|| AgentError::Config(format!("model config not found: {model_id}")))?;
+
     match config.protocol {
         Protocol::ChatCompletions => Ok(Arc::new(ChatCompletionClient::new(config)?)),
     }

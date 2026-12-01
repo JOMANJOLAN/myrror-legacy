@@ -13,6 +13,7 @@ use std::sync::Arc;
 pub struct McpServerConfig {
     /// 启动命令。
     pub command: String,
+
     /// 命令参数。
     #[serde(default)]
     pub args: Vec<String>,
@@ -23,8 +24,10 @@ pub struct McpServerConfig {
 pub struct McpToolInfo {
     /// 工具名。
     pub name: String,
+
     /// 描述。
     pub description: String,
+
     /// 参数的 JSON Schema。
     pub parameters: Value,
 }

@@ -55,8 +55,8 @@ pub trait Tool: Send + Sync {
     /// 对外描述。
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: self.name().to_owned(),
-            description: self.description().to_owned(),
+            name: self.name().into(),
+            description: self.description().into(),
             parameters: self.parameters(),
         }
     }
@@ -68,11 +68,22 @@ pub type ToolBox = HashMap<String, Box<dyn Tool>>;
 /// 把一组工具组装成工具箱；工具名重复会返回错误。
 pub fn into_toolbox(tools: Vec<Box<dyn Tool>>) -> Result<ToolBox, AgentError> {
     let mut toolbox = ToolBox::new();
+
     for tool in tools {
-        let name = tool.name().to_owned();
-        if toolbox.insert(name.clone(), tool).is_some() {
-            return Err(AgentError::Tool(format!("duplicate tool name: {name}")));
+        use std::collections::hash_map::Entry;
+
+        match toolbox.entry(tool.name().into()) {
+            Entry::Occupied(o) => {
+                return Err(AgentError::Tool(format!(
+                    "duplicate tool name: {}",
+                    o.key()
+                )));
+            }
+            Entry::Vacant(v) => {
+                v.insert(tool);
+            }
         }
     }
+
     Ok(toolbox)
 }
