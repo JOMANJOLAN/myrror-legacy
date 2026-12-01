@@ -1,9 +1,9 @@
-# 导入字段与存储结构（唯一来源）
+# 导入字段与存储结构
 
 `import` crate 现在只有**提取**一个阶段：提取器从解密后的本地数据库读取记录，直接
 upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 
-以后新增字段必须同时更新：本清单、`common` 模型、`store` 表结构、测试。
+模型字段以 `common` 源码为准，表结构以 `migrations/0001_init.sql` 为准。
 
 ## 微信
 
@@ -45,13 +45,13 @@ upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 | `nick_name` | TEXT | NULL |
 | `sender` | TEXT | NULL |
 
-主键：`(talker_id, server_id)`；插入用 `INSERT OR IGNORE`，重复导入幂等。
+主键为 `(talker_id, server_id)`。插入使用 `insert or ignore`，重复导入幂等。
 
 ## QQ
 
 ### 模型
 
-`QqChatExport { info: QqChatInfo, messages: Vec<QqMessage> }`，一个会话一条。
+QQ 开发提取器按会话聚合 `QqChatInfo` 和 `Vec<QqMessage>`，通过 `Store::upsert_qq_chat(&info, &messages)` 写入。
 
 `QqChatInfo`：
 
@@ -91,7 +91,7 @@ upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 
 | 列 | 类型 | 约束 |
 |---|---|---|
-| `chat_key` | TEXT | PRIMARY KEY |
+| `chat_key` | TEXT | NOT NULL，PRIMARY KEY |
 | `name` | TEXT | NOT NULL |
 | `chat_type` | TEXT | NOT NULL |
 | `self_uid` / `self_uin` / `self_name` | TEXT | NULL |
@@ -115,7 +115,7 @@ upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 | `recalled` / `system` | INTEGER | NOT NULL（0/1） |
 
 主键：`(chat_key, msg_id)`；`qq_chats` 用 upsert 更新会话元信息，消息用
-`INSERT OR IGNORE`。
+`insert or ignore`。
 
 ## Agent 存储表
 
@@ -130,4 +130,4 @@ upsert 到 SQLite。没有 CSV/JSON 中间文件，也没有 `parse` 阶段。
 | `actions` | `id`, `text`, `status`, `created_at`, `due_at`, `result` |
 | `profile_facts` | `id`, `person_key`, `fact`, `evidence_json`, `created_at`, `updated_at` |
 
-`evidence_json` 存 `Vec<MessageRef>` 的 JSON。所有表由 `store` 写入；`import` 只负责解析源数据库。
+`evidence_json` 存 `Vec<MessageRef>` 的 JSON。所有表由 `store` 写入。`import` 解析源数据库，并调用 `Store` 写入聊天记录。

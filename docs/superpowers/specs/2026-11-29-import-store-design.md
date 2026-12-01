@@ -19,14 +19,13 @@ SQLite。不再产出 CSV/JSON 中间文件，也不再保留 `parse` 阶段。
 ```
 crates/import/src/
 ├── lib.rs
-├── extract.rs          // trait + stats + QqChatExport
-├── extract/
-│   ├── error.rs        // ExtractError
-│   ├── dev.rs          // 开发期实现：汇总 + re-export
-│   └── dev/
-│       ├── wechat.rs   // WeChatExtractor + DevWeChatExtractor
-│       └── qq.rs       // QqExtractor + DevQqExtractor
-└── store.rs            // SqliteStore
+├── extract.rs          // trait + ExtractStats
+└── extract/
+    ├── error.rs        // ExtractError
+    ├── dev.rs          // 开发期实现汇总
+    └── dev/
+        ├── wechat.rs   // DevWeChatExtractor
+        └── qq.rs       // DevQqExtractor 与内部 QqChatExport
 ```
 
 trait 和 `ExtractStats` 留在 `extract` 根；`Dev*` 实现放在 `extract::dev`，与未来的
@@ -35,11 +34,13 @@ trait 和 `ExtractStats` 留在 `extract` 根；`Dev*` 实现放在 `extract::de
 ## 接口
 
 ```rust
+#[async_trait::async_trait]
 pub trait WeChatExtractor {
-    fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError>;
+    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError>;
 }
+#[async_trait::async_trait]
 pub trait QqExtractor {
-    fn extract(&self, store: &mut SqliteStore) -> Result<ExtractStats, ExtractError>;
+    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError>;
 }
 
 pub struct DevWeChatExtractor { pub db_storage: PathBuf, pub self_wxid: Option<String> }
@@ -52,12 +53,12 @@ pub struct ExtractStats {
 }
 ```
 
-- 同步执行；存储是单个 SQLite 连接。
-- 提取器只依赖 `SqliteStore`，不依赖具体 SQL；存储细节集中在 `store.rs`。
+- 提取器使用同步 SQLite 接口读取源库，随后 await 异步写入。Myrror 的目标库由 Store 连接池管理。
+- 提取器用 `rusqlite` 只读源 SQLite，通过 `myrror_store::Store` 写入。持久化 SQL 集中在 `store` crate。
 
 ## 存储
 
-`SqliteStore::open(path)` 或 `in_memory()` 创建；表结构见
+`Store::open(path).await` 或 `Store::in_memory().await` 创建；表结构见
 [导入字段与存储结构](../../import-export-fields.md)。
 
 - 微信：`wechat_messages`，主键 `(talker_id, server_id)`，`INSERT OR IGNORE`；
@@ -80,8 +81,8 @@ pub struct ExtractStats {
 
 ## 测试
 
-- `SqliteStore` 用内存库，测试 upsert 幂等；
+- `Store` 用内存库，测试 upsert 幂等；
 - `DevWeChatExtractor` / `DevQqExtractor` 用临时 SQLite 构造最小数据源，断言
   `ExtractStats` 与存储行数，并验证第二次提取 `inserted == 0`。
 
-字段与表结构的唯一来源：[docs/import-export-fields.md](../../import-export-fields.md)。
+字段与表结构参考 [docs/import-export-fields.md](../../import-export-fields.md)。

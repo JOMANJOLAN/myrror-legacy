@@ -1,5 +1,7 @@
 # 导入层实现设计（Import）
 
+> 本文记录历史设计。现行接口见 [导入设计](2026-11-29-import-store-design.md) 与 [Store 设计](2026-11-30-store-design.md)。
+
 > **已被 [提取 + 存储设计](2026-11-29-import-store-design.md) 取代**：`parse` 阶段与
 > CSV/JSON 中间文件已删除，提取器直接写入 `SqliteStore`。本文保留作历史记录。
 

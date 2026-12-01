@@ -22,16 +22,16 @@ migrations/0001_init.sql   // 共享 schema
 
 ## 连接与迁移
 
-- `Store::open(path)` / `Store::in_memory()`；
+- `Store::open(path).await` / `Store::in_memory().await`。
 - `SqliteConnectOptions`：`create_if_missing`、`foreign_keys`、`journal_mode=Wal`；
 - `sqlx::migrate!("../../migrations")` 自动执行迁移；
-- `import` 不直接写表；它通过 `store::Store` 的 `upsert_wechat_messages` / `upsert_qq_chat` 写入。
+- `import` 不直接写表；它通过 `store::Store` 的 `upsert_wechat_messages(&messages)` / `upsert_qq_chat(&info, &messages)` 写入。
 
 ## 消息读取
 
 - `get_message(&MessageRef)`：按 `(talker_id, server_id)` 或 `(chat_key, msg_id)` 取单条；
 - `get_context(&MessageRef, before, after)`：取前后各若干条，按时间排序；
-- `search_messages(query, limit)`：大小写不敏感的 `LIKE`，中文按子串匹配。向量/混合检索后续再加。
+- `search_messages(query, limit)`：使用 SQLite `like` 做子串匹配，转义查询中的通配符。向量/混合检索后续再加。
 
 ## 对话与执行
 
@@ -51,10 +51,10 @@ migrations/0001_init.sql   // 共享 schema
 
 ## 查询方式
 
-- 所有 SQL 使用运行时 `sqlx::query` / `sqlx::query_as::<_, Row>`；
+- 查询使用运行时 `sqlx::query`、`sqlx::query_as::<_, Row>` 和 `sqlx::query_scalar`。SQL 关键字使用小写，长语句采用紧凑的多行字符串。
 - 行结构体用 `#[derive(sqlx::FromRow)]`，映射后再转成 `StoredMessage` 等领域模型；
 - 构建不需要 `DATABASE_URL`，也不需要 `.sqlx` 离线缓存；
-- SQL 错误由 store 的测试覆盖；动态过滤条件可以直接用 `QueryBuilder`。
+- SQLx、迁移和 JSON 错误在调用处用 `map_err(StoreError::...)` 显式转换。
 
 ## 测试
 

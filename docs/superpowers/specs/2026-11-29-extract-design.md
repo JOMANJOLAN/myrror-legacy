@@ -1,5 +1,7 @@
 # 提取层设计（Extract）
 
+> 本文记录历史设计。现行接口见 [导入设计](2026-11-29-import-store-design.md) 与 [Store 设计](2026-11-30-store-design.md)。
+
 > **已被 [提取 + 存储设计](2026-11-29-import-store-design.md) 取代**：提取器现在通过
 > `WeChatExtractor` / `QqExtractor` trait 直接写入 `SqliteStore`，不再输出 CSV/JSON 文件。
 > 本文保留作历史记录。

@@ -1,5 +1,7 @@
 # 输入数据模型设计（Input Data Models）
 
+> 本文记录历史设计。现行接口见 [导入设计](2026-11-29-import-store-design.md) 与 [Store 设计](2026-11-30-store-design.md)。
+
 日期：2026-11-28
 
 ## 意图

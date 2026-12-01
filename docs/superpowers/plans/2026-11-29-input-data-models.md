@@ -1,5 +1,7 @@
 # Input Data Models Implementation Plan
 
+> 本文保留为历史实施计划。现行接口见 [导入设计](../specs/2026-11-29-import-store-design.md) 与 [Store 设计](../specs/2026-11-30-store-design.md)。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 在 `common` crate 中建立 Myrror 输入层数据模型（QQ/微信聊天记录、日记、笔记、线下经历），带 serde 序列化与文件级文档注释。

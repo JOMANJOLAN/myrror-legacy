@@ -15,7 +15,7 @@
 - 调用方持有 `Conversation`；`Agent` 不持有对话。
 - 正常结束 → 本轮 events 追加进 `Conversation`；需要确认 → 返回 `PendingExecution`。
 
-数据库对应两层（下一步实现）：
+SQLite 分别保存已完成的对话事件和待确认的执行。
 
 ```
 conversation_events   已完成对话
@@ -41,12 +41,12 @@ pub enum AgentOutcome {
 }
 ```
 
-`PendingExecution` 是 `ExecutionContext` 的别名：它带着执行 id、事件、步数、usage 和待确认调用；调用方保存它，确认后原样传回。
+`PendingExecution` 是 `ExecutionContext` 的别名：它带着执行 id、事件、步数、usage 和待确认调用；Agent 将待确认的执行保存到 Store，调用方收集确认并传回执行上下文。
 
 ### 3. HITL 只保留一套
 
 - 主机制：`PendingExecution` + `ToolConfirmation`；
-- `BeforeToolCallback` 只用于日志、改参数、压缩，不负责“是否暂停”；
+- `BeforeToolCallback` 可以返回一条错误结果来阻止执行。暂停与恢复由 `PendingExecution` 流程负责；
 - 拒绝某个调用 → 回填 `ToolResultStatus::Error`（“用户拒绝”），循环继续；
 - 缺少确认的待确认调用默认视为拒绝；
 - 确认按 `tool_call_id` 对应；
@@ -54,7 +54,7 @@ pub enum AgentOutcome {
 
 ### 4. 工具注册
 
-`into_toolbox` 返回 `Result`，重名直接报错，不再静默覆盖。MCP 工具将来加命名空间（`mcp__server__tool`）。
+`into_toolbox` 返回 `Result`，重名直接报错，不再静默覆盖。MCP 工具的命名规则留待客户端接入时确定。
 
 ### 5. 原文追溯
 
@@ -71,14 +71,12 @@ pub struct ChunkSource {
 }
 ```
 
-`SqliteStore` 下一步补三个读接口：按引用取消息、取上下文、检索。FTS/向量/混合选择推迟。
+`myrror_store::Store` 提供 `get_message`、`get_context` 和 `search_messages`。当前按子串检索。
 
 ### 6. 存储与 sqlx
 
-- 新增 `store`（或 `state`）crate，用 `sqlx` 访问 SQLite，负责 conversation / execution / 业务表；
-- schema 用共享的 `migrations/`；
-- `import` 的 `rusqlite` 写入保留，两者对同一个 SQLite 文件用 WAL；
-- 不在这一步实现，先定接口。
+`store` 使用 SQLx 访问 Myrror 的 SQLite 库，负责聊天写入、原文查询、对话、执行和业务记录。
+`import` 用 `rusqlite` 只读外部源库，通过 `Store` 写入。详见 [Store 设计](2026-11-30-store-design.md)。
 
 ### 7. clippy.toml
 
@@ -95,14 +93,11 @@ pub struct ChunkSource {
 - MCP 服务端与外部服务；
 - 上下文压缩、滑动窗口；
 - embedding 模型选型；
-- 人物档案实现（下一步，用 `after_llm_callback` 投递后台任务）。
+- 人物档案自动更新。
 
 ## 下一步
 
-1. 按本设计改骨架签名；
-2. 新增 `store` crate（sqlx + migrations）与三个读接口；
-3. 实现最小闭环：`run_turn` → 模型 → 工具 → 落库；
-4. 人物档案与工具 CRUD。
+现阶段通过聊天示例验证单对话、工具执行、确认与持久化。
 
 ## 实现状态（2026-11-30）
 
@@ -126,7 +121,7 @@ pub struct ChunkSource {
 ## 模型配置
 
 `ModelRegistry::from_file("config/models.json")` 读取模型配置，默认路径由
-`AgentConfig::default()` 给出。文件格式与现有 `my-ai-agent` 一致：
+`AgentConfig::default()` 给出。下面是当前客户端读取的服务商数组格式。
 
 ```json
 [
@@ -135,7 +130,7 @@ pub struct ChunkSource {
     "base_url": "https://api.deepseek.com",
     "api_key": "REPLACE_ME",
     "extra_body": {
-      "Agent::run": { "thinking": { "type": "disabled" } }
+      "thinking": { "type": "disabled" }
     }
   }
 ]
@@ -144,8 +139,16 @@ pub struct ChunkSource {
 - `models`：该 provider 下的模型 id，每个 id 都会注册；
 - `api_key`：本地写入，文件不提交；
 - `api_key_env`：可选，优先于 `api_key`；
-- `extra_body`：按操作名存放，`Agent::run` 会作为额外字段发送；
+- `extra_body` 直接填写要附加到请求顶层的字段，流式和非流式请求共用。仓库示例里的旧 `Agent::run` 包装应在本地配置中展开。
 - `stream`：省略或 `false` 时走非流式 `complete`（验证阶段默认）；显式设 `true` 才启用流式；
 - 也兼容 `{ "models": { id: {...} } }` 映射形式。
 
 仓库只提交 `config/models.json.example`，本地配置 `config/models.json` 已加入 `.gitignore`。
+
+## 仓库代码约定
+
+- 模块入口使用同名文件与子目录，例如 `tools.rs` 与 `tools/`。
+- 模块级导入集中放在文件顶部，子模块导入单独分组。模块声明及公开重导出放在文件末尾，先声明模块，再重导出。
+- crate 依赖从 workspace 继承，在各 crate 的清单里按 `# Internal` 和 `# External` 分组。测试和示例专用依赖放在 `[dev-dependencies]`。
+- 需要在调用处标明泛型实参时使用 turbofish。宏在调用处使用限定路径，例如 `tracing::debug!`、`rusqlite::params!`、`serde_json::json!` 和 `schemars::schema_for!`。
+- 运行时消息使用英文，SQL 关键字使用小写。错误在调用处通过 `map_err` 映射，错误变体用 `#[source]` 保留底层原因。
