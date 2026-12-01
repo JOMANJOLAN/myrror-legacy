@@ -5,9 +5,13 @@
 //! 作为 `PendingExecution` 返回给调用方。
 
 use crate::agent::{Event, PendingToolCall};
+use async_openai::types::chat::CompletionUsage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    ops::{Add, AddAssign},
+};
 use uuid::Uuid;
 
 /// 执行期间的临时状态（工具确认、压缩结果等）。
@@ -24,11 +28,31 @@ pub struct TokenUsage {
     pub total_tokens: u32,
 }
 
-impl std::ops::AddAssign for TokenUsage {
+impl From<CompletionUsage> for TokenUsage {
+    fn from(usage: CompletionUsage) -> Self {
+        Self {
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            total_tokens: usage.total_tokens,
+        }
+    }
+}
+
+impl Add for TokenUsage {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        Self::Output {
+            prompt_tokens: self.prompt_tokens + rhs.prompt_tokens,
+            completion_tokens: self.completion_tokens + rhs.completion_tokens,
+            total_tokens: self.total_tokens + rhs.total_tokens,
+        }
+    }
+}
+
+impl AddAssign for TokenUsage {
     fn add_assign(&mut self, rhs: Self) {
-        self.prompt_tokens += rhs.prompt_tokens;
-        self.completion_tokens += rhs.completion_tokens;
-        self.total_tokens += rhs.total_tokens;
+        *self = *self + rhs
     }
 }
 

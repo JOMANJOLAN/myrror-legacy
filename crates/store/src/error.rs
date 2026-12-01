@@ -5,16 +5,16 @@
 pub enum StoreError {
     /// SQLite 错误。
     #[error("sqlite error: {0}")]
-    Sqlite(#[from] sqlx::Error),
+    Sqlite(#[source] sqlx::Error),
     /// 迁移错误。
     #[error("migration error: {0}")]
-    Migrate(#[from] sqlx::migrate::MigrateError),
+    Migrate(#[source] sqlx::migrate::MigrateError),
     /// JSON 错误。
     #[error("json error: {0}")]
-    Json(#[from] serde_json::Error),
+    Json(#[source] serde_json::Error),
     /// I/O 错误。
     #[error("io error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[source] std::io::Error),
     /// 数据不一致或参数错误。
     #[error("data error: {0}")]
     Data(String),

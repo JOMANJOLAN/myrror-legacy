@@ -3,8 +3,9 @@
 use super::{
     ChatDelta, ChatMessage, ChatModel, ChatRequest, ChatResponse, ChatStream, Role, ToolCallDelta,
 };
-use crate::{error::AgentError, llm_router::ModelConfig, tools::tool::ToolSpec};
-
+use crate::{
+    agent::context::TokenUsage, error::AgentError, llm_router::ModelConfig, tools::tool::ToolSpec,
+};
 use async_openai::{
     Client,
     config::OpenAIConfig,
@@ -18,10 +19,9 @@ use async_openai::{
         FunctionObjectArgs,
     },
 };
+use futures::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
-
-use futures::StreamExt;
 
 /// 带 `extra_body` 的请求包装。
 #[derive(Serialize)]
@@ -56,11 +56,7 @@ impl ChatCompletionClient {
         } else if let Some(key) = &config.api_key {
             openai = openai.with_api_key(key);
         }
-        let extra_body = config
-            .extra_body
-            .as_ref()
-            .and_then(|body| body.get("Agent::run"))
-            .cloned();
+        let extra_body = config.extra_body.clone();
         let streaming = config.stream.unwrap_or(false);
         tracing::debug!(
             model = %config.model,
@@ -88,12 +84,12 @@ impl ChatCompletionClient {
             .messages
             .into_iter()
             .map(to_openai_message)
-            .collect::<Result<Vec<ChatCompletionRequestMessage>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
         let tools = request
             .tools
             .iter()
             .map(to_tool_definition)
-            .collect::<Result<Vec<ChatCompletionTools>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
 
         let mut builder = CreateChatCompletionRequestArgs::default();
         builder.model(&self.model).messages(messages);
@@ -146,7 +142,7 @@ impl ChatModel for ChatCompletionClient {
             .choices
             .into_iter()
             .next()
-            .ok_or_else(|| AgentError::Llm("model returned no choices".to_owned()))?;
+            .ok_or_else(|| AgentError::Llm("model returned no choices".into()))?;
         let message = choice.message;
 
         let tool_calls = message
@@ -160,21 +156,13 @@ impl ChatModel for ChatCompletionClient {
                 }) => Some(crate::agent::ToolCall {
                     tool_call_id: id,
                     name,
-                    arguments: serde_json::from_str::<Value>(&arguments)
-                        .unwrap_or(serde_json::Value::String(arguments)),
+                    arguments: serde_json::from_str(&arguments).unwrap_or(Value::String(arguments)),
                 }),
                 ChatCompletionMessageToolCalls::Custom(_) => None,
             })
-            .collect::<Vec<crate::agent::ToolCall>>();
+            .collect::<Vec<_>>();
 
-        let usage = response
-            .usage
-            .map(|usage| crate::agent::context::TokenUsage {
-                prompt_tokens: usage.prompt_tokens,
-                completion_tokens: usage.completion_tokens,
-                total_tokens: usage.total_tokens,
-            })
-            .unwrap_or_default();
+        let usage = response.usage.map(TokenUsage::from).unwrap_or_default();
         tracing::debug!(
             model = %self.model,
             tool_calls = tool_calls.len(),
@@ -204,11 +192,7 @@ impl ChatModel for ChatCompletionClient {
 
         let stream = stream.map(|item| {
             item.map(|chunk| {
-                let usage = chunk.usage.map(|usage| crate::agent::context::TokenUsage {
-                    prompt_tokens: usage.prompt_tokens,
-                    completion_tokens: usage.completion_tokens,
-                    total_tokens: usage.total_tokens,
-                });
+                let usage = chunk.usage.map(TokenUsage::from);
                 let choice = chunk.choices.into_iter().next();
                 let delta = choice.map(|choice| choice.delta);
                 let content = delta.as_ref().and_then(|delta| delta.content.clone());

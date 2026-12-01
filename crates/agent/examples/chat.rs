@@ -12,14 +12,14 @@
 //! 这个示例用于把链路跑起来，不是产品入口。
 
 use agent::{
-    Agent, AgentOutcome, Conversation, Event, ToolConfirmation,
+    Agent, AgentOutcome, Conversation, Event, PendingToolCall, ToolConfirmation,
+    agent::ToolCall,
     llm_router::{ModelRegistry, build_client},
     tools::{builtin_tools, into_toolbox},
 };
-
 use myrror_store::Store;
-
 use std::{
+    env,
     io::{self, Write},
     sync::Arc,
 };
@@ -31,9 +31,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let registry = ModelRegistry::from_file("config/models.json")?;
-    let model_id = std::env::args()
+    let model_id = env::args()
         .nth(1)
-        .or_else(|| std::env::var("MYRROR_MODEL").ok())
+        .or_else(|| env::var("MYRROR_MODEL").ok())
         .or_else(|| registry.models.keys().next().cloned())
         .ok_or("no models in config/models.json")?;
     let model_config = registry
@@ -41,16 +41,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or_else(|| format!("model config not found: {model_id}"))?;
     let client = build_client(&registry, &model_id)?;
 
-    let db_path = std::env::var("MYRROR_DB").unwrap_or_else(|_| "myrror.db".to_owned());
+    let db_path = env::var("MYRROR_DB").unwrap_or_else(|_| "myrror.db".to_owned());
     let store = Arc::new(Store::open(&db_path).await?);
     let toolbox = into_toolbox(builtin_tools(Arc::clone(&store)))?;
 
     let instructions = Some(
-        r#"You are Myrror, a self-reflection assistant.
-Cite original messages for important conclusions.
-State evidence gaps instead of inventing.
-Use tools to save observations or profile facts only with user confirmation."#
-            .to_owned(),
+        concat!(
+            "You are Myrror, a self-reflection assistant.\n",
+            "Cite original messages for important conclusions.\n",
+            "State evidence gaps instead of inventing.\n",
+            "Use tools to save observations or profile facts only with user confirmation.\n"
+        )
+        .into(),
     );
     let agent = Agent::new(
         client,
@@ -65,7 +67,7 @@ Use tools to save observations or profile facts only with user confirmation."#
     let events = raw_events
         .iter()
         .map(|json| serde_json::from_str::<Event>(json))
-        .collect::<Result<Vec<Event>, _>>()?;
+        .collect::<Result<_, _>>()?;
     let mut conversation = Conversation::from_events(conversation_id, events);
 
     println!("Myrror (model {model_id}, db {db_path})");
@@ -100,15 +102,24 @@ Use tools to save observations or profile facts only with user confirmation."#
                 AgentOutcome::Pending(pending) => {
                     println!("confirmation required:");
                     let mut confirmations = Vec::new();
-                    for call in &pending.pending_tool_calls {
-                        println!("- {}：{}", call.tool_call.name, call.confirmation_message);
+                    for PendingToolCall {
+                        confirmation_message,
+                        tool_call:
+                            ToolCall {
+                                tool_call_id,
+                                name,
+                                arguments: _,
+                            },
+                    } in &pending.pending_tool_calls
+                    {
+                        println!("- {}：{}", name, confirmation_message);
                         print!("approve? (y/n) ");
                         io::stdout().flush()?;
                         let mut answer = String::new();
                         io::stdin().read_line(&mut answer)?;
                         let approved = answer.trim().eq_ignore_ascii_case("y");
                         confirmations.push(ToolConfirmation {
-                            tool_call_id: call.tool_call.tool_call_id.clone(),
+                            tool_call_id: tool_call_id.clone(),
                             reason: (!approved).then(|| "denied by user".to_owned()),
                             approved,
                             modified_arguments: None,

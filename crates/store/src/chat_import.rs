@@ -6,10 +6,7 @@
 //! - QQ：`qq_chats(chat_key)` 与 `qq_messages(chat_key, msg_id)`。
 
 use crate::{error::StoreError, store::Store};
-
 use myrror_common::{QqChatInfo, QqMessage, WeChatMessage};
-
-use tracing::debug;
 
 /// 一次 upsert 的统计。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -32,14 +29,16 @@ impl Store {
         &self,
         messages: &[WeChatMessage],
     ) -> Result<UpsertStats, StoreError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin().await.map_err(StoreError::Sqlite)?;
         let mut inserted = 0;
         for message in messages {
             let result = sqlx::query(
-                "insert or ignore into wechat_messages (
+                "
+                insert or ignore into wechat_messages (
                     talker_id, server_id, local_id, msg_type, sub_type, is_sender,
                     timestamp, str_content, status, remark, nick_name, sender
-                 ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                ",
             )
             .bind(message.talker_id.as_str())
             .bind(message.server_id as i64)
@@ -54,13 +53,15 @@ impl Store {
             .bind(message.nick_name.as_deref())
             .bind(message.sender.as_deref())
             .execute(&mut *tx)
-            .await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
             inserted += result.rows_affected() as usize;
         }
-        tx.commit().await?;
-        debug!(
+        tx.commit().await.map_err(StoreError::Sqlite)?;
+        tracing::debug!(
             messages = messages.len(),
-            inserted, "wechat messages upserted"
+            inserted,
+            "wechat messages upserted"
         );
         Ok(UpsertStats { inserted })
     }
@@ -72,14 +73,15 @@ impl Store {
         messages: &[QqMessage],
     ) -> Result<UpsertStats, StoreError> {
         let chat_key = chat_key(info);
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin().await.map_err(StoreError::Sqlite)?;
 
         sqlx::query(
-            "insert into qq_chats (
+            "
+            insert into qq_chats (
                 chat_key, name, chat_type, self_uid, self_uin, self_name,
                 peer_uid, peer_uin, avatar, participant_count
-             ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-             on conflict(chat_key) do update set
+            ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            on conflict(chat_key) do update set
                 name = excluded.name,
                 chat_type = excluded.chat_type,
                 self_uid = excluded.self_uid,
@@ -88,7 +90,8 @@ impl Store {
                 peer_uid = excluded.peer_uid,
                 peer_uin = excluded.peer_uin,
                 avatar = excluded.avatar,
-                participant_count = excluded.participant_count",
+                participant_count = excluded.participant_count
+            ",
         )
         .bind(chat_key.as_str())
         .bind(info.name.as_str())
@@ -101,21 +104,25 @@ impl Store {
         .bind(info.avatar.as_deref())
         .bind(info.participant_count.map(|value| value as i64))
         .execute(&mut *tx)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
 
         let mut inserted = 0;
         for message in messages {
-            let content_json = serde_json::to_string(&message.content)?;
+            let content_json = serde_json::to_string(&message.content).map_err(StoreError::Json)?;
             let raw_message = message
                 .raw_message
                 .as_ref()
                 .map(serde_json::to_string)
-                .transpose()?;
+                .transpose()
+                .map_err(StoreError::Json)?;
             let result = sqlx::query(
-                "insert or ignore into qq_messages (
+                "
+                insert or ignore into qq_messages (
                     chat_key, msg_id, timestamp, sender_uid, sender_uin, sender_name,
                     message_type, content_json, raw_message, recalled, system
-                 ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                ) values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                ",
             )
             .bind(chat_key.as_str())
             .bind(message.id.as_str())
@@ -129,11 +136,12 @@ impl Store {
             .bind(message.recalled as i64)
             .bind(message.system as i64)
             .execute(&mut *tx)
-            .await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
             inserted += result.rows_affected() as usize;
         }
-        tx.commit().await?;
-        debug!(
+        tx.commit().await.map_err(StoreError::Sqlite)?;
+        tracing::debug!(
             chat_key = %chat_key,
             messages = messages.len(),
             inserted,
@@ -146,7 +154,8 @@ impl Store {
     pub async fn wechat_message_count(&self) -> Result<usize, StoreError> {
         let count = sqlx::query_scalar::<_, i64>("select count(*) from wechat_messages")
             .fetch_one(&self.pool)
-            .await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
         Ok(count as usize)
     }
 
@@ -154,7 +163,8 @@ impl Store {
     pub async fn qq_chat_count(&self) -> Result<usize, StoreError> {
         let count = sqlx::query_scalar::<_, i64>("select count(*) from qq_chats")
             .fetch_one(&self.pool)
-            .await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
         Ok(count as usize)
     }
 
@@ -162,7 +172,8 @@ impl Store {
     pub async fn qq_message_count(&self) -> Result<usize, StoreError> {
         let count = sqlx::query_scalar::<_, i64>("select count(*) from qq_messages")
             .fetch_one(&self.pool)
-            .await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
         Ok(count as usize)
     }
 }

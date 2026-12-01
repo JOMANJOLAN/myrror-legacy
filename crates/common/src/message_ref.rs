@@ -1,9 +1,10 @@
 //! 指向一条原始消息的稳定引用。
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// 跨层使用的消息引用。
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub enum MessageRef {
     /// 微信：会话 + 平台消息 ID。
     WeChat {

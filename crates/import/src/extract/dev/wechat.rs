@@ -16,13 +16,9 @@
 //! [`ExtractStats::skipped_without_server_id`]。
 
 use crate::extract::{ExtractStats, WeChatExtractor, error::ExtractError};
-
-use myrror_store::Store;
-
 use myrror_common::WeChatMessage;
-
+use myrror_store::Store;
 use rusqlite::{Connection, OpenFlags, Row, types::Value};
-
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -70,7 +66,10 @@ impl WeChatExtractor for DevWeChatExtractor {
             .or_else(|| derive_self_wxid(&self.db_storage));
         let (messages, skipped_without_server_id) =
             read_wechat(&self.db_storage, self_wxid.as_deref())?;
-        let upsert = store.upsert_wechat_messages(&messages).await?;
+        let upsert = store
+            .upsert_wechat_messages(&messages)
+            .await
+            .map_err(ExtractError::Store)?;
         tracing::info!(
             messages = messages.len(),
             skipped_without_server_id,
@@ -116,14 +115,21 @@ fn read_wechat(
                 continue;
             }
             let sql = format!(
-                r#"select local_id, server_id, local_type, real_sender_id, create_time, status,
-              message_content, compress_content from "{table}"
-       order by sort_seq asc, local_id asc"#
+                r#"
+                select
+                    local_id, server_id, local_type, real_sender_id, create_time, status,
+                    message_content, compress_content
+                from "{}"
+                order by sort_seq asc, local_id asc
+                "#,
+                table
             );
-            let mut stmt = db.conn.prepare(&sql)?;
-            let rows = stmt.query_map([], read_raw_row)?;
+            let mut stmt = db.conn.prepare(&sql).map_err(ExtractError::Sqlite)?;
+            let rows = stmt
+                .query_map([], read_raw_row)
+                .map_err(ExtractError::Sqlite)?;
             for raw in rows {
-                let raw = raw?;
+                let raw = raw.map_err(ExtractError::Sqlite)?;
                 let Ok(local_id) = u64::try_from(raw.local_id) else {
                     continue;
                 };
@@ -201,13 +207,7 @@ fn load_contacts(root: &Path) -> HashMap<String, ContactNames> {
     let Ok(mut stmt) = conn.prepare("select username, remark, nick_name from contact") else {
         return contacts;
     };
-    let Ok(rows) = stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<String>>(1)?,
-            row.get::<_, Option<String>>(2)?,
-        ))
-    }) else {
+    let Ok(rows) = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))) else {
         return contacts;
     };
     for row in rows.flatten() {
@@ -218,11 +218,15 @@ fn load_contacts(root: &Path) -> HashMap<String, ContactNames> {
 
 fn load_sessions(root: &Path) -> Result<Vec<String>, ExtractError> {
     let path = root.join("session").join("session.db");
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut stmt =
-        conn.prepare("select username from sessiontable order by sort_timestamp desc")?;
-    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-    Ok(rows.flatten().collect::<Vec<String>>())
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(ExtractError::Sqlite)?;
+    let mut stmt = conn
+        .prepare("select username from sessiontable order by sort_timestamp desc")
+        .map_err(ExtractError::Sqlite)?;
+    let rows = stmt
+        .query_map([], |row| row.get(0))
+        .map_err(ExtractError::Sqlite)?;
+    Ok(rows.flatten().collect())
 }
 
 fn open_message_dbs(root: &Path) -> Result<Vec<MessageDb>, ExtractError> {
@@ -232,7 +236,8 @@ fn open_message_dbs(root: &Path) -> Result<Vec<MessageDb>, ExtractError> {
 
     let mut dbs = Vec::new();
     for path in paths {
-        let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(ExtractError::Sqlite)?;
         let tables = load_tables(&conn)?;
         let name2id = load_name2id(&conn);
         dbs.push(MessageDb {
@@ -245,8 +250,8 @@ fn open_message_dbs(root: &Path) -> Result<Vec<MessageDb>, ExtractError> {
 }
 
 fn collect_message_dbs(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), ExtractError> {
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
+    for entry in fs::read_dir(dir).map_err(ExtractError::Io)? {
+        let path = entry.map_err(ExtractError::Io)?.path();
         if path.is_dir() {
             collect_message_dbs(&path, out)?;
         } else if path
@@ -286,8 +291,12 @@ fn matches_prefix(stem: &str, prefix: &str) -> bool {
 }
 
 fn load_tables(conn: &Connection) -> Result<HashSet<String>, ExtractError> {
-    let mut stmt = conn.prepare("select name from sqlite_master where type = 'table'")?;
-    let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+    let mut stmt = conn
+        .prepare("select name from sqlite_master where type = 'table'")
+        .map_err(ExtractError::Sqlite)?;
+    let rows = stmt
+        .query_map([], |row| row.get(0))
+        .map_err(ExtractError::Sqlite)?;
     Ok(rows
         .flatten()
         .map(|name: String| name.to_lowercase())
@@ -299,9 +308,7 @@ fn load_name2id(conn: &Connection) -> HashMap<i64, String> {
     let Ok(mut stmt) = conn.prepare("select rowid, user_name from name2id") else {
         return names;
     };
-    let Ok(rows) = stmt.query_map([], |row| {
-        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-    }) else {
+    let Ok(rows) = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?))) else {
         return names;
     };
     for (id, name) in rows.flatten() {
@@ -446,11 +453,18 @@ mod tests {
             .unwrap();
         message
             .execute_batch(&format!(
-                r#"create table "{}"(
-        local_id integer, server_id integer, local_type integer, sort_seq integer,
-        real_sender_id integer, create_time integer, status integer,
-        message_content blob, compress_content blob
-    );"#,
+                r#"
+                create table "{}"(
+                    local_id integer,
+                    server_id integer,
+                    local_type integer,
+                    sort_seq integer,
+                    real_sender_id integer,
+                    create_time integer,
+                    status integer,
+                    message_content blob, compress_content blob
+                );
+                "#,
                 msg_table_name(OTHER)
             ))
             .unwrap();

@@ -15,6 +15,5 @@
 pub mod extract;
 
 pub use extract::{
-    DevQqExtractor, DevWeChatExtractor, ExtractError, ExtractStats, QqChatExport, QqExtractor,
-    WeChatExtractor,
+    DevQqExtractor, DevWeChatExtractor, ExtractError, ExtractStats, QqExtractor, WeChatExtractor,
 };

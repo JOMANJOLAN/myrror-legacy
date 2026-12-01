@@ -3,19 +3,18 @@
 //! 第一版只实现 Chat Completions。这里的类型是中性的，不直接依赖
 //! `async-openai`，方便以后加兼容层。
 
-pub mod chat_completion;
-
-pub use chat_completion::ChatCompletionClient;
-
 use crate::{
     agent::{context::TokenUsage, event::ToolCall},
     error::AgentError,
     tools::tool::ToolSpec,
 };
-
 use futures::Stream;
 use serde::{Deserialize, Serialize};
 use std::pin::Pin;
+
+pub mod chat_completion;
+
+pub use chat_completion::ChatCompletionClient;
 
 /// 消息角色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +28,20 @@ pub enum Role {
     Assistant,
     /// 工具结果。
     Tool,
+}
+
+impl<T> From<&T> for Role
+where
+    T: AsRef<str>,
+{
+    fn from(value: &T) -> Self {
+        match value.as_ref() {
+            "system" => Role::System,
+            "assistant" => Role::Assistant,
+            "tool" => Role::Tool,
+            _ => Role::User,
+        }
+    }
 }
 
 /// 一条发给模型的消息。

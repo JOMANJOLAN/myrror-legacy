@@ -259,9 +259,8 @@ mod tests {
 
     #[test]
     fn element_without_data() {
-        let el: QqMessageElement =
-            serde_json::from_value::<QqMessageElement>(serde_json::json!({"type": "face"}))
-                .unwrap();
+        let el = serde_json::from_value::<QqMessageElement>(serde_json::json!({"type": "face"}))
+            .unwrap();
         assert_eq!(el.element_type, "face");
         assert_eq!(el.data, serde_json::Value::Null);
     }

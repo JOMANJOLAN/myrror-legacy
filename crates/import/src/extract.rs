@@ -4,11 +4,10 @@
 //! `nt_msg_export.db`。以后要支持官方 JSON、其他工具或远端来源，新增实现即可，不必
 //! 改动存储或模型。
 
+use myrror_store::Store;
+
 pub mod dev;
 pub mod error;
-
-use myrror_common::{QqChatInfo, QqMessage};
-use myrror_store::Store;
 
 pub use dev::{DevQqExtractor, DevWeChatExtractor};
 pub use error::ExtractError;
@@ -37,13 +36,4 @@ pub struct ExtractStats {
     pub skipped_without_server_id: usize,
     /// 处理的会话数（仅 QQ）。
     pub chats: usize,
-}
-
-/// 一个 QQ 会话的提取结果。
-#[derive(Debug, Clone)]
-pub struct QqChatExport {
-    /// 会话信息，必定存在。
-    pub info: QqChatInfo,
-    /// 按时间排序的消息。
-    pub messages: Vec<QqMessage>,
 }

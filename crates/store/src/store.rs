@@ -1,12 +1,10 @@
 //! Store 本体与对话/执行的持久化。
 
 use crate::error::StoreError;
-
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
-
 use std::{path::Path, str::FromStr};
 
 /// SQLite 存储。
@@ -28,8 +26,12 @@ impl Store {
         let pool = SqlitePoolOptions::new()
             .max_connections(5)
             .connect_with(options)
-            .await?;
-        sqlx::migrate!("../../migrations").run(&pool).await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
+        sqlx::migrate!("../../migrations")
+            .run(&pool)
+            .await
+            .map_err(StoreError::Migrate)?;
         tracing::debug!(path = %path.display(), "store opened and migrated");
         Ok(Self { pool })
     }
@@ -37,12 +39,18 @@ impl Store {
     /// 内存库，适合测试。
     pub async fn in_memory() -> Result<Self, StoreError> {
         tracing::debug!("opening in-memory store");
-        let options = SqliteConnectOptions::from_str("sqlite::memory:")?.foreign_keys(true);
+        let options = SqliteConnectOptions::from_str("sqlite::memory:")
+            .map_err(StoreError::Sqlite)?
+            .foreign_keys(true);
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(options)
-            .await?;
-        sqlx::migrate!("../../migrations").run(&pool).await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
+        sqlx::migrate!("../../migrations")
+            .run(&pool)
+            .await
+            .map_err(StoreError::Migrate)?;
         Ok(Self { pool })
     }
 
@@ -56,7 +64,8 @@ impl Store {
         .bind(now)
         .bind(now)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(())
     }
 
@@ -72,29 +81,35 @@ impl Store {
             events = events.len(),
             "appending conversation events"
         );
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin().await.map_err(StoreError::Sqlite)?;
         for (id, json) in events {
             sqlx::query(
-                "insert into conversation_events (id, conversation_id, event_json, created_at)
-                 values (?, ?, ?, ?)",
+                "
+                insert into conversation_events (id, conversation_id, event_json, created_at)
+                values (?, ?, ?, ?)
+                ",
             )
             .bind(id.as_str())
             .bind(conversation_id)
             .bind(json.as_str())
             .bind(now)
             .execute(&mut *tx)
-            .await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
         }
         sqlx::query(
-            "update conversations
-             set updated_at = ?
-             where id = ?",
+            "
+            update conversations
+            set updated_at = ?
+            where id = ?
+            ",
         )
         .bind(now)
         .bind(conversation_id)
         .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
+        tx.commit().await.map_err(StoreError::Sqlite)?;
         Ok(())
     }
 
@@ -103,19 +118,19 @@ impl Store {
         &self,
         conversation_id: &str,
     ) -> Result<Vec<String>, StoreError> {
-        let rows = sqlx::query_as::<_, (String,)>(
-            "select event_json
-             from conversation_events
-             where conversation_id = ?
-             order by created_at, rowid",
+        let rows = sqlx::query_as(
+            "
+            select event_json
+            from conversation_events
+            where conversation_id = ?
+            order by created_at, rowid
+            ",
         )
         .bind(conversation_id)
         .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(json,)| json)
-            .collect::<Vec<String>>())
+        .await
+        .map_err(StoreError::Sqlite)?;
+        Ok(rows.into_iter().map(|(json,)| json).collect())
     }
 
     /// 保存（或覆盖）一次未完成的执行。
@@ -128,21 +143,25 @@ impl Store {
     ) -> Result<(), StoreError> {
         let now = chrono::Utc::now().timestamp();
         tracing::debug!(execution_id, conversation_id, status, "saving execution");
-        sqlx::query("insert into executions (id, conversation_id, status, payload_json, created_at, updated_at)
-             values (?, ?, ?, ?, ?, ?)
-             on conflict(id) do update set
+        sqlx::query(
+            "
+            insert into executions (id, conversation_id, status, payload_json, created_at, updated_at)
+            values (?, ?, ?, ?, ?, ?)
+            on conflict(id) do update set
                 status = excluded.status,
                 payload_json = excluded.payload_json,
-                updated_at = excluded.updated_at")
-.bind(execution_id)
-.bind(conversation_id)
-.bind(status)
-.bind(payload_json)
-.bind(now)
-.bind(now)
-
+                updated_at = excluded.updated_at
+            "
+        )
+        .bind(execution_id)
+        .bind(conversation_id)
+        .bind(status)
+        .bind(payload_json)
+        .bind(now)
+        .bind(now)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(())
     }
 
@@ -151,14 +170,17 @@ impl Store {
         &self,
         execution_id: &str,
     ) -> Result<Option<(String, String)>, StoreError> {
-        let row = sqlx::query_as::<_, (String, String)>(
-            "select conversation_id, payload_json
-             from executions
-             where id = ?",
+        let row = sqlx::query_as(
+            "
+            select conversation_id, payload_json
+            from executions
+            where id = ?
+            ",
         )
         .bind(execution_id)
         .fetch_optional(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(row)
     }
 
@@ -168,7 +190,8 @@ impl Store {
         sqlx::query("delete from executions where id = ?")
             .bind(execution_id)
             .execute(&self.pool)
-            .await?;
+            .await
+            .map_err(StoreError::Sqlite)?;
         Ok(())
     }
 }
@@ -185,8 +208,8 @@ mod tests {
             .append_conversation_events(
                 "c1",
                 &[
-                    ("e1".to_owned(), r#"{"id":"e1"}"#.to_owned()),
-                    ("e2".to_owned(), r#"{"id":"e2"}"#.to_owned()),
+                    ("e1".into(), r#"{"id":"e1"}"#.into()),
+                    ("e2".into(), r#"{"id":"e2"}"#.into()),
                 ],
             )
             .await

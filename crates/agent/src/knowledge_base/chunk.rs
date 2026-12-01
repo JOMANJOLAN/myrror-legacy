@@ -1,9 +1,8 @@
 //! 检索用的文本块。
 
+pub use myrror_common::MessageRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-pub use myrror_common::MessageRef;
 
 /// 一个可检索的文本块。
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -17,13 +17,13 @@ pub enum AgentError {
     Run(String),
     /// 文件读写失败。
     #[error("io error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[source] std::io::Error),
     /// JSON 序列化/反序列化失败。
     #[error("json error: {0}")]
-    Json(#[from] serde_json::Error),
+    Json(#[source] serde_json::Error),
     /// 存储访问失败。
     #[error("store error: {0}")]
-    Store(#[from] myrror_store::StoreError),
+    Store(#[source] myrror_store::StoreError),
     /// 尚未实现的路径。
     #[error("not implemented: {0}")]
     NotImplemented(String),

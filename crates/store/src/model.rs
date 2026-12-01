@@ -2,6 +2,7 @@
 
 use myrror_common::MessageRef;
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 
 /// 从库里读出的一条消息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -28,6 +29,18 @@ pub enum ObservationStatus {
     Active,
     /// 已撤回。
     Retracted,
+}
+
+impl FromStr for ObservationStatus {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "retracted" => Ok(Self::Retracted),
+            "active" => Ok(Self::Active),
+            _ => Err(format!("unexpected observation status: {}", s)),
+        }
+    }
 }
 
 /// 一条观察。
@@ -57,6 +70,19 @@ pub enum ActionStatus {
     Done,
     /// 已放弃。
     Dropped,
+}
+
+impl FromStr for ActionStatus {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "done" => Ok(ActionStatus::Done),
+            "dropped" => Ok(ActionStatus::Dropped),
+            "open" => Ok(ActionStatus::Open),
+            _ => Err(format!("unexpected action status: {}", s)),
+        }
+    }
 }
 
 /// 一条可执行的行动。

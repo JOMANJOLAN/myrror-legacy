@@ -5,13 +5,13 @@ use crate::{
     model::{ActionItem, ActionStatus, Observation, ObservationStatus, ProfileFact},
     store::Store,
 };
-
-use myrror_common::MessageRef;
-
 use chrono::Utc;
+use myrror_common::MessageRef;
+use sqlx::FromRow;
+use std::str::FromStr;
 use uuid::Uuid;
 
-#[derive(sqlx::FromRow)]
+#[derive(FromRow)]
 struct ObservationRow {
     id: String,
     text: String,
@@ -21,7 +21,7 @@ struct ObservationRow {
     updated_at: i64,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(FromRow)]
 struct ActionRow {
     id: String,
     text: String,
@@ -31,7 +31,7 @@ struct ActionRow {
     result: Option<String>,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(FromRow)]
 struct ProfileRow {
     id: String,
     person_key: String,
@@ -50,15 +50,17 @@ impl Store {
     ) -> Result<Observation, StoreError> {
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().timestamp();
-        let evidence_json = serde_json::to_string(evidence)?;
+        let evidence_json = serde_json::to_string(evidence).map_err(StoreError::Json)?;
         tracing::debug!(
             observation_id = %id,
             evidence = evidence.len(),
             "saving observation"
         );
         sqlx::query(
-            "insert into observations (id, text, evidence_json, status, created_at, updated_at)
-             values (?, ?, ?, 'active', ?, ?)",
+            "
+            insert into observations (id, text, evidence_json, status, created_at, updated_at)
+            values (?, ?, ?, 'active', ?, ?)
+            ",
         )
         .bind(&id)
         .bind(text)
@@ -66,11 +68,12 @@ impl Store {
         .bind(now)
         .bind(now)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(Observation {
             id,
-            text: text.to_owned(),
-            evidence: evidence.to_vec(),
+            text: text.into(),
+            evidence: evidence.into(),
             status: ObservationStatus::Active,
             created_at: now,
             updated_at: now,
@@ -79,18 +82,19 @@ impl Store {
 
     /// 最近的观察。
     pub async fn list_observations(&self, limit: usize) -> Result<Vec<Observation>, StoreError> {
-        let rows = sqlx::query_as::<_, ObservationRow>(
-            "select id, text, evidence_json, status, created_at, updated_at
-             from observations
-             order by created_at desc
-             limit ?",
+        let rows = sqlx::query_as(
+            "
+            select id, text, evidence_json, status, created_at, updated_at
+            from observations
+            order by created_at desc
+            limit ?
+            ",
         )
         .bind(limit as i64)
         .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(observation_from_row)
-            .collect::<Result<Vec<Observation>, StoreError>>()
+        .await
+        .map_err(StoreError::Sqlite)?;
+        rows.into_iter().map(observation_from_row).collect()
     }
 
     /// 修改观察内容。
@@ -110,7 +114,8 @@ impl Store {
         .bind(now)
         .bind(id)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(())
     }
 
@@ -119,14 +124,17 @@ impl Store {
         tracing::debug!(observation_id = id, "retracting observation");
         let now = Utc::now().timestamp();
         sqlx::query(
-            "update observations
-             set status = 'retracted', updated_at = ?
-             where id = ?",
+            "
+            update observations
+            set status = 'retracted', updated_at = ?
+            where id = ?
+            ",
         )
         .bind(now)
         .bind(id)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(())
     }
 
@@ -139,18 +147,21 @@ impl Store {
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().timestamp();
         sqlx::query(
-            "insert into actions (id, text, status, created_at, due_at, result)
-             values (?, ?, 'open', ?, ?, null)",
+            "
+            insert into actions (id, text, status, created_at, due_at, result)
+            values (?, ?, 'open', ?, ?, null)
+            ",
         )
         .bind(&id)
         .bind(text)
         .bind(now)
         .bind(due_at)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(ActionItem {
             id,
-            text: text.to_owned(),
+            text: text.into(),
             status: ActionStatus::Open,
             created_at: now,
             due_at,
@@ -160,31 +171,35 @@ impl Store {
 
     /// 最近的行动。
     pub async fn list_actions(&self, limit: usize) -> Result<Vec<ActionItem>, StoreError> {
-        let rows = sqlx::query_as::<_, ActionRow>(
-            "select id, text, status, created_at, due_at, result
-             from actions
-             order by created_at desc
-             limit ?",
+        let rows = sqlx::query_as(
+            "
+            select id, text, status, created_at, due_at, result
+            from actions
+            order by created_at desc
+            limit ?
+            ",
         )
         .bind(limit as i64)
         .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(action_from_row)
-            .collect::<Result<Vec<ActionItem>, StoreError>>()
+        .await
+        .map_err(StoreError::Sqlite)?;
+        rows.into_iter().map(action_from_row).collect()
     }
 
     /// 标记行动完成。
     pub async fn complete_action(&self, id: &str, result: &str) -> Result<(), StoreError> {
         sqlx::query(
-            "update actions
-             set status = 'done', result = ?
-             where id = ?",
+            "
+            update actions
+            set status = 'done', result = ?
+            where id = ?
+            ",
         )
         .bind(result)
         .bind(id)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(())
     }
 
@@ -197,29 +212,33 @@ impl Store {
     ) -> Result<ProfileFact, StoreError> {
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().timestamp();
-        let evidence_json = serde_json::to_string(evidence)?;
+        let evidence_json = serde_json::to_string(evidence).map_err(StoreError::Json)?;
         tracing::debug!(
             profile_id = %id,
             person_key,
             evidence = evidence.len(),
             "saving profile fact"
         );
-        sqlx::query("insert into profile_facts (id, person_key, fact, evidence_json, created_at, updated_at)
-             values (?, ?, ?, ?, ?, ?)")
-.bind(&id)
-.bind(person_key)
-.bind(fact)
-.bind(evidence_json)
-.bind(now)
-.bind(now)
-
+        sqlx::query(
+            "
+            insert into profile_facts (id, person_key, fact, evidence_json, created_at, updated_at)
+            values (?, ?, ?, ?, ?, ?)
+            ",
+        )
+        .bind(&id)
+        .bind(person_key)
+        .bind(fact)
+        .bind(evidence_json)
+        .bind(now)
+        .bind(now)
         .execute(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
         Ok(ProfileFact {
             id,
-            person_key: person_key.to_owned(),
-            fact: fact.to_owned(),
-            evidence: evidence.to_vec(),
+            person_key: person_key.into(),
+            fact: fact.into(),
+            evidence: evidence.into(),
             created_at: now,
             updated_at: now,
         })
@@ -232,65 +251,76 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<ProfileFact>, StoreError> {
         let rows = match person_key {
-            Some(person_key) => {
-                sqlx::query_as::<_, ProfileRow>(
-                    "select id, person_key, fact, evidence_json, created_at, updated_at
-                     from profile_facts
-                     where person_key = ?
-                     order by updated_at desc
-                     limit ?",
-                )
-                .bind(person_key)
-                .bind(limit as i64)
-                .fetch_all(&self.pool)
-                .await?
-            }
-            None => {
-                sqlx::query_as::<_, ProfileRow>(
-                    "select id, person_key, fact, evidence_json, created_at, updated_at
-                     from profile_facts
-                     order by updated_at desc
-                     limit ?",
-                )
-                .bind(limit as i64)
-                .fetch_all(&self.pool)
-                .await?
-            }
+            Some(person_key) => sqlx::query_as(
+                "
+                    select id, person_key, fact, evidence_json, created_at, updated_at
+                    from profile_facts
+                    where person_key = ?
+                    order by updated_at desc
+                    limit ?
+                    ",
+            )
+            .bind(person_key)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(StoreError::Sqlite)?,
+            None => sqlx::query_as(
+                "
+                    select id, person_key, fact, evidence_json, created_at, updated_at
+                    from profile_facts
+                    order by updated_at desc
+                    limit ?
+                    ",
+            )
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(StoreError::Sqlite)?,
         };
-        rows.into_iter()
-            .map(profile_from_row)
-            .collect::<Result<Vec<ProfileFact>, StoreError>>()
+        rows.into_iter().map(profile_from_row).collect()
     }
 }
 
 fn observation_from_row(row: ObservationRow) -> Result<Observation, StoreError> {
-    Ok(Observation {
+    let status = ObservationStatus::from_str(&row.status)
+        .inspect_err(|_| {
+            tracing::error!(
+                observation.status = row.status,
+                "unexpected observation row status"
+            );
+        })
+        .map_err(StoreError::Data)?;
+
+    let observation = Observation {
         id: row.id,
         text: row.text,
-        evidence: serde_json::from_str::<Vec<MessageRef>>(&row.evidence_json)?,
-        status: if row.status == "retracted" {
-            ObservationStatus::Retracted
-        } else {
-            ObservationStatus::Active
-        },
+        evidence: serde_json::from_str(&row.evidence_json).map_err(StoreError::Json)?,
+        status,
         created_at: row.created_at,
         updated_at: row.updated_at,
-    })
+    };
+
+    Ok(observation)
 }
 
 fn action_from_row(row: ActionRow) -> Result<ActionItem, StoreError> {
-    Ok(ActionItem {
+    let status = ActionStatus::from_str(&row.status)
+        .inspect_err(|_| {
+            tracing::error!(action.status = row.status, "unexpected action row status");
+        })
+        .map_err(StoreError::Data)?;
+
+    let item = ActionItem {
         id: row.id,
         text: row.text,
-        status: match row.status.as_str() {
-            "done" => ActionStatus::Done,
-            "dropped" => ActionStatus::Dropped,
-            _ => ActionStatus::Open,
-        },
+        status,
         created_at: row.created_at,
         due_at: row.due_at,
         result: row.result,
-    })
+    };
+
+    Ok(item)
 }
 
 fn profile_from_row(row: ProfileRow) -> Result<ProfileFact, StoreError> {
@@ -298,7 +328,7 @@ fn profile_from_row(row: ProfileRow) -> Result<ProfileFact, StoreError> {
         id: row.id,
         person_key: row.person_key,
         fact: row.fact,
-        evidence: serde_json::from_str::<Vec<MessageRef>>(&row.evidence_json)?,
+        evidence: serde_json::from_str(&row.evidence_json).map_err(StoreError::Json)?,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })

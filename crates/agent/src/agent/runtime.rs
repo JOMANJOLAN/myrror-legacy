@@ -10,7 +10,7 @@ use crate::{
             ToolCallView, ToolResultView,
         },
         confirmation::{PendingToolCall, ToolConfirmation},
-        context::ExecutionContext,
+        context::{ExecutionContext, TokenUsage},
         conversation::Conversation,
         event::{ContentItem, Event, ToolCall, ToolResultStatus},
     },
@@ -18,12 +18,10 @@ use crate::{
     llm::{ChatMessage, ChatModel, ChatRequest, ChatResponse, Role},
     tools::{Tool, ToolBox},
 };
-
+use futures::StreamExt;
 use myrror_store::Store;
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
-
-use futures::StreamExt;
 
 /// 等待确认的一次执行；确认后原样传回 [`Agent::resume`]。
 pub type PendingExecution = ExecutionContext;
@@ -52,11 +50,13 @@ pub enum AgentOutcome {
 pub struct Agent {
     client: Arc<dyn ChatModel>,
     model: String,
+
     instructions: Option<String>,
     toolbox: Arc<ToolBox>,
     store: Arc<Store>,
     max_steps: u32,
     streaming: bool,
+
     before_tool_callbacks: Vec<Arc<dyn BeforeToolCallback>>,
     after_tool_callbacks: Vec<Arc<dyn AfterToolCallback>>,
     before_llm_callbacks: Vec<Arc<dyn BeforeLlmCallback>>,
@@ -218,7 +218,10 @@ impl Agent {
         resumed: Option<String>,
         mut on_delta: Option<&mut dyn FnMut(&str)>,
     ) -> Result<AgentOutcome, AgentError> {
-        self.store.ensure_conversation(&conversation.id).await?;
+        self.store
+            .ensure_conversation(&conversation.id)
+            .await
+            .map_err(AgentError::Store)?;
         tracing::debug!(
             conversation = %conversation.id,
             execution_id = %context.execution_id,
@@ -239,11 +242,7 @@ impl Agent {
             }
 
             let messages = self.build_messages(conversation, &context);
-            let tools = self
-                .toolbox
-                .values()
-                .map(|tool| tool.spec())
-                .collect::<Vec<crate::tools::ToolSpec>>();
+            let tools = self.toolbox.values().map(|tool| tool.spec()).collect();
             let mut request = ChatRequest {
                 model: self.model.clone(),
                 messages,
@@ -298,7 +297,7 @@ impl Agent {
                 .filter(|content| !content.is_empty())
             {
                 items.push(ContentItem::Message {
-                    role: "assistant".to_owned(),
+                    role: "assistant".into(),
                     content: content.clone(),
                 });
             }
@@ -312,7 +311,10 @@ impl Agent {
                 context.final_result = Some(output.clone());
                 self.commit(conversation, &context).await?;
                 if let Some(id) = resumed {
-                    self.store.delete_execution(&id).await?;
+                    self.store
+                        .delete_execution(&id)
+                        .await
+                        .map_err(AgentError::Store)?;
                 }
                 tracing::info!(
                     steps = context.current_step,
@@ -355,10 +357,11 @@ impl Agent {
             }
 
             if !context.pending_tool_calls.is_empty() {
-                let payload = serde_json::to_string(&context)?;
+                let payload = serde_json::to_string(&context).map_err(AgentError::Json)?;
                 self.store
                     .save_execution(&context.execution_id, &conversation.id, "pending", &payload)
-                    .await?;
+                    .await
+                    .map_err(AgentError::Store)?;
                 tracing::info!(
                     execution_id = %context.execution_id,
                     pending = context.pending_tool_calls.len(),
@@ -486,8 +489,8 @@ impl Agent {
     ) -> Result<ChatResponse, AgentError> {
         let mut stream = self.client.stream(request).await?;
         let mut content = String::new();
-        let mut usage = crate::agent::context::TokenUsage::default();
-        let mut calls: BTreeMap<u32, ToolCallAccumulator> = BTreeMap::new();
+        let mut usage = TokenUsage::default();
+        let mut calls = BTreeMap::<_, ToolCallAccumulator>::new();
 
         while let Some(delta) = stream.next().await {
             let delta = delta?;
@@ -529,7 +532,7 @@ impl Agent {
                     arguments,
                 })
             })
-            .collect::<Vec<ToolCall>>();
+            .collect::<Vec<_>>();
 
         tracing::debug!(
             chars = content.chars().count(),
@@ -568,12 +571,16 @@ impl Agent {
         );
         let mut pairs = Vec::new();
         for event in &context.events {
-            pairs.push((event.id.clone(), serde_json::to_string(event)?));
+            pairs.push((
+                event.id.clone(),
+                serde_json::to_string(event).map_err(AgentError::Json)?,
+            ));
             conversation.add_event(event.clone());
         }
         self.store
             .append_conversation_events(&conversation.id, &pairs)
-            .await?;
+            .await
+            .map_err(AgentError::Store)?;
         Ok(())
     }
 }
@@ -598,7 +605,7 @@ fn append_events(events: &[Event], messages: &mut Vec<ChatMessage>) {
                         assistant_content = Some(content.clone());
                     } else {
                         others.push(ChatMessage {
-                            role: role_from(role),
+                            role: Role::from(role),
                             content: Some(content.clone()),
                             tool_calls: Vec::new(),
                             tool_call_id: None,
@@ -620,15 +627,6 @@ fn append_events(events: &[Event], messages: &mut Vec<ChatMessage>) {
             messages.push(ChatMessage::assistant(Some(content), Vec::new()));
         }
         messages.extend(others);
-    }
-}
-
-fn role_from(role: &str) -> Role {
-    match role {
-        "system" => Role::System,
-        "assistant" => Role::Assistant,
-        "tool" => Role::Tool,
-        _ => Role::User,
     }
 }
 
@@ -657,8 +655,6 @@ mod tests {
         llm::{ChatDelta, ChatResponse, ChatStream},
         tools::tool::ToolSpec,
     };
-
-    use async_trait::async_trait;
     use futures::stream;
     use std::{collections::VecDeque, sync::Mutex};
 
@@ -674,7 +670,7 @@ mod tests {
         }
     }
 
-    #[async_trait]
+    #[async_trait::async_trait]
     impl ChatModel for FakeModel {
         fn supports_streaming(&self) -> bool {
             false
@@ -703,7 +699,7 @@ mod tests {
         deltas: Vec<ChatDelta>,
     }
 
-    #[async_trait]
+    #[async_trait::async_trait]
     impl ChatModel for StreamingModel {
         async fn complete(&self, _request: ChatRequest) -> Result<ChatResponse, AgentError> {
             Err(AgentError::Llm(
@@ -717,7 +713,8 @@ mod tests {
             )))
         }
     }
-    #[async_trait]
+
+    #[async_trait::async_trait]
     impl Tool for EchoTool {
         fn name(&self) -> &str {
             "echo"
@@ -787,7 +784,7 @@ mod tests {
         seen: Mutex<Vec<String>>,
     }
 
-    #[async_trait]
+    #[async_trait::async_trait]
     impl AfterLlmCallback for RecordingCallback {
         async fn call(&self, _context: &ExecutionContext, response: &ChatResponse) {
             self.seen

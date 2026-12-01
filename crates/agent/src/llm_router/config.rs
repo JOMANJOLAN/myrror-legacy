@@ -77,11 +77,12 @@ impl ModelRegistry {
     /// - provider 数组：`[{ "models": ["a","b"], "base_url": ..., "api_key": ... }]`；
     /// - 映射：`{ "models": { "a": { ... } } }` 或直接 `{ "a": { ... } }`。
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, AgentError> {
-        let text = std::fs::read_to_string(path)?;
-        let value = serde_json::from_str::<Value>(&text)?;
+        let text = std::fs::read_to_string(path).map_err(AgentError::Io)?;
+        let value = serde_json::from_str(&text).map_err(AgentError::Json)?;
         let models = match value {
             Value::Array(items) => {
-                let entries = serde_json::from_value::<Vec<ProviderEntry>>(Value::Array(items))?;
+                let entries = serde_json::from_value::<Vec<ProviderEntry>>(Value::Array(items))
+                    .map_err(AgentError::Json)?;
                 let mut models = HashMap::new();
                 for entry in entries {
                     for id in entry.models {
@@ -111,7 +112,7 @@ impl ModelRegistry {
                     }
                     None => object,
                 };
-                serde_json::from_value::<HashMap<String, ModelConfig>>(Value::Object(mapping))?
+                serde_json::from_value(Value::Object(mapping)).map_err(AgentError::Json)?
             }
             _ => {
                 return Err(AgentError::Config(
@@ -147,7 +148,7 @@ mod tests {
                     "models": ["m1", "m2"],
                     "base_url": "https://example.test",
                     "api_key": "k",
-                    "extra_body": { "Agent::run": { "thinking": { "type": "disabled" } } }
+                    "extra_body": { "thinking": { "type": "disabled" } }
                 }
             ]"#,
         );

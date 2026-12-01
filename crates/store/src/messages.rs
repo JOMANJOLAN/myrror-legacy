@@ -1,7 +1,6 @@
 //! 聊天消息的读取与检索。
 
 use crate::{error::StoreError, model::StoredMessage, store::Store};
-
 use myrror_common::MessageRef;
 
 #[derive(sqlx::FromRow)]
@@ -38,29 +37,35 @@ impl Store {
                 talker_id,
                 server_id,
             } => {
-                let row = sqlx::query_as::<_, WeChatRow>(
-                    "select talker_id, server_id, msg_type, is_sender, timestamp,
-                            str_content, remark, nick_name, sender
-                     from wechat_messages
-                     where talker_id = ? and server_id = ?",
+                let row = sqlx::query_as(
+                    "
+                    select talker_id, server_id, msg_type, is_sender, timestamp,
+                        str_content, remark, nick_name, sender
+                    from wechat_messages
+                    where talker_id = ? and server_id = ?
+                    ",
                 )
                 .bind(talker_id.as_str())
                 .bind(*server_id as i64)
                 .fetch_optional(&self.pool)
-                .await?;
+                .await
+                .map_err(StoreError::Sqlite)?;
                 Ok(row.map(wechat_message))
             }
             MessageRef::Qq { chat_key, msg_id } => {
-                let row = sqlx::query_as::<_, QqRow>(
-                    "select chat_key, msg_id, timestamp, sender_name,
-                            message_type, content_json
-                     from qq_messages
-                     where chat_key = ? and msg_id = ?",
+                let row = sqlx::query_as(
+                    "
+                    select chat_key, msg_id, timestamp, sender_name,
+                        message_type, content_json
+                    from qq_messages
+                    where chat_key = ? and msg_id = ?
+                    ",
                 )
                 .bind(chat_key.as_str())
                 .bind(msg_id.as_str())
                 .fetch_optional(&self.pool)
-                .await?;
+                .await
+                .map_err(StoreError::Sqlite)?;
                 Ok(row.map(qq_message))
             }
         }
@@ -81,63 +86,75 @@ impl Store {
 
         match reference {
             MessageRef::WeChat { talker_id, .. } => {
-                let before_rows = sqlx::query_as::<_, WeChatRow>(
-                    "select talker_id, server_id, msg_type, is_sender, timestamp,
-                            str_content, remark, nick_name, sender
-                     from wechat_messages
-                     where talker_id = ? and timestamp <= ?
-                     order by timestamp desc
-                     limit ?",
+                let before_rows = sqlx::query_as(
+                    "
+                    select talker_id, server_id, msg_type, is_sender, timestamp,
+                        str_content, remark, nick_name, sender
+                    from wechat_messages
+                    where talker_id = ? and timestamp <= ?
+                    order by timestamp desc
+                    limit ?
+                    ",
                 )
                 .bind(talker_id.as_str())
                 .bind(anchor_ts)
                 .bind((before + 1) as i64)
                 .fetch_all(&self.pool)
-                .await?;
-                let after_rows = sqlx::query_as::<_, WeChatRow>(
-                    "select talker_id, server_id, msg_type, is_sender, timestamp,
-                            str_content, remark, nick_name, sender
-                     from wechat_messages
-                     where talker_id = ? and timestamp > ?
-                     order by timestamp asc
-                     limit ?",
+                .await
+                .map_err(StoreError::Sqlite)?;
+                let after_rows = sqlx::query_as(
+                    "
+                    select talker_id, server_id, msg_type, is_sender, timestamp,
+                        str_content, remark, nick_name, sender
+                    from wechat_messages
+                    where talker_id = ? and timestamp > ?
+                    order by timestamp asc
+                    limit ?
+                    ",
                 )
                 .bind(talker_id.as_str())
                 .bind(anchor_ts)
                 .bind(after as i64)
                 .fetch_all(&self.pool)
-                .await?;
+                .await
+                .map_err(StoreError::Sqlite)?;
                 for row in before_rows.into_iter().chain(after_rows) {
                     messages.push(wechat_message(row));
                 }
             }
             MessageRef::Qq { chat_key, .. } => {
-                let before_rows = sqlx::query_as::<_, QqRow>(
-                    "select chat_key, msg_id, timestamp, sender_name,
-                            message_type, content_json
-                     from qq_messages
-                     where chat_key = ? and timestamp <= ?
-                     order by timestamp desc
-                     limit ?",
+                let before_rows = sqlx::query_as(
+                    "
+                    select chat_key, msg_id, timestamp, sender_name,
+                        message_type, content_json
+                    from qq_messages
+                    where chat_key = ? and timestamp <= ?
+                    order by timestamp desc
+                    limit ?
+                    ",
                 )
                 .bind(chat_key.as_str())
                 .bind(anchor_ts)
                 .bind((before + 1) as i64)
                 .fetch_all(&self.pool)
-                .await?;
-                let after_rows = sqlx::query_as::<_, QqRow>(
-                    "select chat_key, msg_id, timestamp, sender_name,
-                            message_type, content_json
-                     from qq_messages
-                     where chat_key = ? and timestamp > ?
-                     order by timestamp asc
-                     limit ?",
+                .await
+                .map_err(StoreError::Sqlite)?;
+                let after_rows = sqlx::query_as(
+                    "
+                    select chat_key, msg_id, timestamp, sender_name,
+                        message_type, content_json
+                    from qq_messages
+                    where chat_key = ? and timestamp > ?
+                    order by timestamp asc
+                    limit ?
+                    ",
                 )
                 .bind(chat_key.as_str())
                 .bind(anchor_ts)
                 .bind(after as i64)
                 .fetch_all(&self.pool)
-                .await?;
+                .await
+                .map_err(StoreError::Sqlite)?;
                 for row in before_rows.into_iter().chain(after_rows) {
                     messages.push(qq_message(row));
                 }
@@ -160,30 +177,36 @@ impl Store {
             limit,
             "searching messages"
         );
-        let wechat_rows = sqlx::query_as::<_, WeChatRow>(
-            r#"select talker_id, server_id, msg_type, is_sender, timestamp,
-                      str_content, remark, nick_name, sender
-               from wechat_messages
-               where str_content like ? escape '\'
-               order by timestamp desc
-               limit ?"#,
+        let wechat_rows = sqlx::query_as(
+            r#"
+            select talker_id, server_id, msg_type, is_sender, timestamp,
+                str_content, remark, nick_name, sender
+            from wechat_messages
+            where str_content like ? escape '\'
+            order by timestamp desc
+            limit ?
+            "#,
         )
         .bind(pattern.as_str())
         .bind(limit as i64)
         .fetch_all(&self.pool)
-        .await?;
-        let qq_rows = sqlx::query_as::<_, QqRow>(
-            r#"select chat_key, msg_id, timestamp, sender_name,
-                      message_type, content_json
-               from qq_messages
-               where content_json like ? escape '\'
-               order by timestamp desc
-               limit ?"#,
+        .await
+        .map_err(StoreError::Sqlite)?;
+        let qq_rows = sqlx::query_as(
+            r#"
+            select chat_key, msg_id, timestamp, sender_name,
+                message_type, content_json
+            from qq_messages
+            where content_json like ? escape '\'
+            order by timestamp desc
+            limit ?
+            "#,
         )
         .bind(pattern.as_str())
         .bind(limit as i64)
         .fetch_all(&self.pool)
-        .await?;
+        .await
+        .map_err(StoreError::Sqlite)?;
 
         let mut messages = Vec::new();
         for row in wechat_rows {
@@ -236,16 +259,18 @@ fn qq_message(row: QqRow) -> StoredMessage {
 }
 
 fn extract_text(content_json: &str) -> String {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(content_json) else {
+    use serde_json::Value;
+
+    let Ok(value) = serde_json::from_str::<Value>(content_json) else {
         return String::new();
     };
-    if let Some(text) = value.get("text").and_then(serde_json::Value::as_str) {
-        return text.to_owned();
+    if let Some(text) = value.get("text").and_then(Value::as_str) {
+        return text.into();
     }
-    if let Some(segments) = value.get("segments").and_then(serde_json::Value::as_array) {
+    if let Some(segments) = value.get("segments").and_then(Value::as_array) {
         let joined = segments
             .iter()
-            .filter_map(|segment| segment.get("text").and_then(serde_json::Value::as_str))
+            .filter_map(|segment| segment.get("text").and_then(Value::as_str))
             .collect::<String>();
         if !joined.is_empty() {
             return joined;
@@ -267,11 +292,14 @@ mod tests {
 
     async fn seed(store: &Store) {
         sqlx::query(
-            r#"insert into wechat_messages
-       (talker_id, server_id, local_id, msg_type, sub_type, is_sender,
-        timestamp, str_content, status, remark, nick_name, sender)
-       values ('wxid_a', 1, 1, 1, 0, 0, 100, '我有点不安', null, 'a', 'a', null),
-              ('wxid_a', 2, 2, 1, 0, 1, 200, '我明白', null, 'a', 'a', null)"#,
+            r#"
+            insert into wechat_messages (
+                talker_id, server_id, local_id, msg_type, sub_type, is_sender,
+                timestamp, str_content, status, remark, nick_name, sender
+            ) values
+                ('wxid_a', 1, 1, 1, 0, 0, 100, '我有点不安', null, 'a', 'a', null),
+                ('wxid_a', 2, 2, 1, 0, 1, 200, '我明白', null, 'a', 'a', null)
+            "#,
         )
         .execute(&store.pool)
         .await
@@ -283,11 +311,13 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            r#"insert into qq_messages
-       (chat_key, msg_id, timestamp, sender_uid, sender_uin, sender_name,
-        message_type, content_json, raw_message, recalled, system)
-       values ('group1', 'm1', 150, 'u1', null, 'b', 'type_1',
-               '{"text":"需要安慰"}', null, 0, 0)"#,
+            r#"
+            insert into qq_messages (
+                chat_key, msg_id, timestamp, sender_uid, sender_uin, sender_name,
+                message_type, content_json, raw_message, recalled, system
+            ) values
+                ('group1', 'm1', 150, 'u1', null, 'b', 'type_1', '{"text":"需要安慰"}', null, 0, 0)
+            "#,
         )
         .execute(&store.pool)
         .await
