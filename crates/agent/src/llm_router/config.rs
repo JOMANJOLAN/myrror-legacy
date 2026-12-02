@@ -7,7 +7,10 @@
 use crate::error::AgentError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 /// 模型协议。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -143,6 +146,46 @@ impl ModelRegistry {
     pub fn get(&self, id: &str) -> Option<&ModelConfig> {
         self.models.get(id)
     }
+
+    /// 未指定模型时的默认选择：按 id 排序取第一个，避免 HashMap 迭代顺序导致重启换模型。
+    pub fn default_model_id(&self) -> Option<&str> {
+        self.models.keys().min().map(String::as_str)
+    }
+}
+
+/// 查找模型配置：优先 `MYRROR_MODELS`，否则从当前目录向上找 `config/models.json`。
+pub fn find_model_config() -> Result<PathBuf, AgentError> {
+    if let Ok(path) = std::env::var("MYRROR_MODELS") {
+        let path = PathBuf::from(path);
+        if !path.is_file() {
+            return Err(AgentError::Config(format!(
+                "MYRROR_MODELS points to a missing file: {}",
+                path.display()
+            )));
+        }
+        return Ok(path);
+    }
+
+    let cwd = std::env::current_dir().map_err(AgentError::Io)?;
+    for dir in cwd.ancestors() {
+        let candidate = dir.join("config/models.json");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+    }
+    Err(AgentError::Config(format!(
+        "cannot find config/models.json from {}; set MYRROR_MODELS",
+        cwd.display()
+    )))
+}
+
+/// 默认数据库放在模型配置所在的项目根，避免不同启动目录打开不同的库。
+pub fn default_db_path(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .and_then(Path::parent)
+        .unwrap_or_else(|| Path::new("."))
+        .join("myrror.db")
 }
 
 #[cfg(test)]
@@ -177,6 +220,7 @@ mod tests {
         assert_eq!(m1.api_key.as_deref(), Some("k"));
         assert!(registry.get("m2").is_some());
 
+        assert_eq!(registry.default_model_id(), Some("m1"));
         let _ = std::fs::remove_file(&path);
     }
 

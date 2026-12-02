@@ -13,8 +13,10 @@ use std::collections::HashMap;
 pub struct ToolSpec {
     /// 工具名。
     pub name: String,
+
     /// 描述。
     pub description: String,
+
     /// 参数的 JSON Schema。
     pub parameters: Value,
 }

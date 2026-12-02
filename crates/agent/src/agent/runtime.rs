@@ -31,6 +31,7 @@ pub type PendingExecution = ExecutionContext;
 pub struct AgentResult {
     /// 最终回答。
     pub output: String,
+
     /// 执行上下文（事件、步数、usage）。
     pub context: ExecutionContext,
 }
@@ -40,6 +41,7 @@ pub struct AgentResult {
 pub enum AgentOutcome {
     /// 已给出最终回答。
     Completed(AgentResult),
+
     /// 有工具调用在等待用户确认。
     Pending(PendingExecution),
 }
@@ -146,7 +148,7 @@ impl Agent {
         &self,
         conversation: &mut Conversation,
         user_input: &str,
-        on_delta: &mut dyn FnMut(&str),
+        on_delta: &mut (dyn FnMut(&str) + Send),
     ) -> Result<AgentOutcome, AgentError> {
         self.run_turn_inner(conversation, user_input, Some(on_delta))
             .await
@@ -156,7 +158,7 @@ impl Agent {
         &self,
         conversation: &mut Conversation,
         user_input: &str,
-        on_delta: Option<&mut dyn FnMut(&str)>,
+        on_delta: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Result<AgentOutcome, AgentError> {
         tracing::info!(
             model = %self.model,
@@ -196,7 +198,7 @@ impl Agent {
         conversation: &mut Conversation,
         pending: PendingExecution,
         confirmations: Vec<ToolConfirmation>,
-        on_delta: &mut dyn FnMut(&str),
+        on_delta: &mut (dyn FnMut(&str) + Send),
     ) -> Result<AgentOutcome, AgentError> {
         self.resume_inner(conversation, pending, confirmations, Some(on_delta))
             .await
@@ -207,7 +209,7 @@ impl Agent {
         conversation: &mut Conversation,
         pending: PendingExecution,
         confirmations: Vec<ToolConfirmation>,
-        on_delta: Option<&mut dyn FnMut(&str)>,
+        on_delta: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Result<AgentOutcome, AgentError> {
         tracing::info!(
             execution_id = %pending.execution_id,
@@ -227,7 +229,7 @@ impl Agent {
         conversation: &mut Conversation,
         mut context: ExecutionContext,
         resumed: Option<String>,
-        mut on_delta: Option<&mut dyn FnMut(&str)>,
+        mut on_delta: Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Result<AgentOutcome, AgentError> {
         self.store
             .ensure_conversation(&conversation.id)
@@ -537,7 +539,7 @@ impl Agent {
     async fn consume_stream(
         &self,
         request: ChatRequest,
-        on_delta: &mut dyn FnMut(&str),
+        on_delta: &mut (dyn FnMut(&str) + Send),
     ) -> Result<ChatResponse, AgentError> {
         let mut stream = self.client.stream(request).await?;
         let mut content = String::new();
@@ -721,7 +723,6 @@ mod tests {
         llm::{ChatDelta, ChatResponse, ChatStream},
         tools::{into_toolbox, tool::ToolSpec},
     };
-    use futures::stream;
     use std::{collections::VecDeque, sync::Mutex};
 
     struct FakeModel {
@@ -778,7 +779,7 @@ mod tests {
         }
 
         async fn stream(&self, _request: ChatRequest) -> Result<ChatStream, AgentError> {
-            Ok(Box::pin(stream::iter(
+            Ok(Box::pin(futures::stream::iter(
                 self.deltas.clone().into_iter().map(Ok),
             )))
         }

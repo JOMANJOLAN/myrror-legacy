@@ -12,6 +12,7 @@ members = [
 
 [workspace.dependencies]
 # Internal
+myrror-agent = { package = "agent", path = "crates/agent" }
 myrror-common = { package = "common", path = "crates/common" }
 myrror-store = { package = "store", path = "crates/store" }
 myrror-utils = { package = "utils", path = "crates/utils" }
@@ -54,6 +55,9 @@ sqlx = { version = "0.9.1", default-features = false, features = [
     "macros",
 ] }
 syn = "3.0.10"
+tauri = "2"
+tauri-build = "2"
+tauri-plugin-opener = "2"
 thiserror = "2.0"
 tiktoken-rs = "0.12.1"
 tokio = { version = "1.53.3", features = ["full"] }

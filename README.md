@@ -54,7 +54,7 @@ Myrror 希望带着这些问题回到具体经历，结合当时的背景，观�
 
 Myrror 处于早期开发阶段。本文描述项目愿景与设计目标，具体能力将随开发逐步实现。
 
-当前实现可以从已准备好的微信和 QQ SQLite 源库导入消息，通过单对话示例验证 Chat Completions、内置工具与人工确认。聊天导入和应用数据持久化由 Store 统一写入。
+当前实现可以从已准备好的微信和 QQ SQLite 源库导入消息，通过单对话示例验证 Chat Completions、内置工具与人工确认。聊天导入和应用数据持久化由 Store 统一写入。桌面端提供同样的对话与工具确认入口，配置和数据路径见 [桌面端说明](apps/desktop/README.md)。
 
 - [Agent 架构](docs/superpowers/specs/2026-11-30-agent-architecture-design.md)
 - [聊天记录导入](docs/superpowers/specs/2026-11-29-import-store-design.md)

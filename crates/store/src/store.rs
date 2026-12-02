@@ -206,6 +206,49 @@ impl Store {
         Ok(row)
     }
 
+    /// 读取某个对话最近一次待确认执行：`(execution_id, payload_json)`。
+    pub async fn load_pending_execution(
+        &self,
+        conversation_id: &str,
+    ) -> Result<Option<(String, String)>, StoreError> {
+        let row = sqlx::query_as(
+            "
+            select id, payload_json
+            from executions
+            where conversation_id = ? and status = 'pending'
+            order by updated_at desc
+            limit 1
+            ",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(StoreError::Sqlite)?;
+
+        Ok(row)
+    }
+
+    /// 领取一次待确认执行：只在记录仍为 pending 时把它标记为 running。
+    /// 返回是否领取成功，避免两个会话或重启后重复执行已批准的写入。
+    pub async fn claim_pending_execution(&self, execution_id: &str) -> Result<bool, StoreError> {
+        let now = chrono::Utc::now().timestamp();
+
+        let result = sqlx::query(
+            "
+            update executions
+            set status = 'running', updated_at = ?
+            where id = ? and status = 'pending'
+            ",
+        )
+        .bind(now)
+        .bind(execution_id)
+        .execute(&self.pool)
+        .await
+        .map_err(StoreError::Sqlite)?;
+
+        Ok(result.rows_affected() == 1)
+    }
+
     /// 删除一次执行。
     pub async fn delete_execution(&self, execution_id: &str) -> Result<(), StoreError> {
         tracing::debug!(execution_id, "deleting execution");
@@ -257,5 +300,19 @@ mod tests {
 
         store.delete_execution("x1").await.unwrap();
         assert!(store.load_execution("x1").await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn claiming_pending_execution_prevents_restore() {
+        let store = Store::in_memory().await.unwrap();
+        store
+            .save_execution("x2", "c1", "pending", r#"{"step":1}"#)
+            .await
+            .unwrap();
+
+        assert!(store.claim_pending_execution("x2").await.unwrap());
+        assert!(!store.claim_pending_execution("x2").await.unwrap());
+        assert!(store.load_pending_execution("c1").await.unwrap().is_none());
+        assert!(store.load_execution("x2").await.unwrap().is_some());
     }
 }

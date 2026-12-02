@@ -14,13 +14,14 @@
 use agent::{
     Agent, AgentOutcome, Conversation, Event, PendingToolCall, ToolConfirmation,
     agent::ToolCall,
-    llm_router::{ModelRegistry, build_client},
+    llm_router::{ModelRegistry, build_client, default_db_path, find_model_config},
     tools::{builtin_tools, into_toolbox},
 };
 use myrror_store::Store;
 use std::{
     env,
     io::{self, Write},
+    path::PathBuf,
     sync::Arc,
 };
 
@@ -30,12 +31,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_max_level(tracing_subscriber::filter::LevelFilter::INFO)
         .init();
 
-    let registry = ModelRegistry::from_file("config/models.json")?;
+    let config_path = find_model_config()?;
+    let registry = ModelRegistry::from_file(&config_path)?;
 
     let model_id = env::args()
         .nth(1)
         .or_else(|| env::var("MYRROR_MODEL").ok())
-        .or_else(|| registry.models.keys().next().cloned())
+        .or_else(|| registry.default_model_id().map(str::to_owned))
         .ok_or("no models in config/models.json")?;
 
     let model_config = registry
@@ -44,7 +46,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let client = build_client(&registry, &model_id)?;
 
-    let db_path = env::var("MYRROR_DB").unwrap_or_else(|_| "myrror.db".to_owned());
+    let db_path = env::var("MYRROR_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| default_db_path(&config_path))
+        .to_string_lossy()
+        .into_owned();
 
     let store = Arc::new(Store::open(&db_path).await?);
 
