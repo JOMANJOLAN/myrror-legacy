@@ -1,3 +1,6 @@
 {
-  "svelte.enable-ts-plugin": true
+  "svelte.enable-ts-plugin": true,
+  "files.associations": {
+    "**/apps/desktop/src/app.css": "tailwindcss"
+  }
 }
