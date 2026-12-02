@@ -6,13 +6,32 @@
   import AppShell from "$lib/components/AppShell.svelte";
   import ChatThread from "$lib/components/ChatThread.svelte";
   import Composer from "$lib/components/Composer.svelte";
+  import LibraryEntryEditor from "$lib/components/LibraryEntryEditor.svelte";
   import { createChat } from "$lib/chat/chat.svelte";
+  import type { LibraryEntryKind } from "$lib/types";
 
   const chat = createChat();
   let diagnosticsOpen = $state(false);
+  let activeEntry = $state<LibraryEntryKind | null>(null);
+  let entrySession = $state(0);
+
   onMount(() => {
     void chat.refresh();
   });
+
+  function openEntry(id: string) {
+    activeEntry = id as LibraryEntryKind;
+    entrySession += 1;
+  }
+
+  function closeEditor() {
+    activeEntry = null;
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLTextAreaElement>("#chat-composer textarea")
+        ?.focus();
+    }, 0);
+  }
 
   function choosePrompt(prompt: string) {
     chat.input = prompt;
@@ -27,46 +46,54 @@
 
 <AppShell
   onSettings={() => (diagnosticsOpen = true)}
+  onOpenEntry={openEntry}
+  onNavigateChat={closeEditor}
   model={chat.status?.model_id}
   busy={chat.busy}
 >
-  {#if chat.error}
-    <div class="error-banner" role="alert">
-      <AlertCircle size={17} class="shrink-0" />
-      <div>
-        <strong>暂时没能完成这次操作</strong>
-        <p>{chat.error}</p>
+  {#if activeEntry}
+    {#key `${activeEntry}-${entrySession}`}
+      <LibraryEntryEditor kind={activeEntry} onBack={closeEditor} />
+    {/key}
+  {:else}
+    {#if chat.error}
+      <div class="error-banner" role="alert">
+        <AlertCircle size={17} class="shrink-0" />
+        <div>
+          <strong>暂时没能完成这次操作</strong>
+          <p>{chat.error}</p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onclick={chat.refresh}
+          disabled={chat.busy}
+        >
+          重新连接
+        </Button>
       </div>
-      <Button
-        size="sm"
-        variant="outline"
-        onclick={chat.refresh}
-        disabled={chat.busy}
-      >
-        重新连接
-      </Button>
+    {/if}
+    <ChatThread
+      messages={chat.messages}
+      pending={chat.pending}
+      desktopAvailable={chat.available}
+      busy={chat.busy}
+      onDecide={chat.decide}
+      onPrompt={choosePrompt}
+    />
+    <div class="composer-area" id="chat-composer">
+      {#if chat.pending.length > 0}<p class="composer-notice">
+          先处理上方的保存确认，再继续对话。
+        </p>{/if}
+      <Composer
+        bind:value={chat.input}
+        meta={chat.meta}
+        disabled={!chat.available || !chat.status || chat.pending.length > 0}
+        busy={chat.busy}
+        onSend={chat.send}
+      />
     </div>
   {/if}
-  <ChatThread
-    messages={chat.messages}
-    pending={chat.pending}
-    desktopAvailable={chat.available}
-    busy={chat.busy}
-    onDecide={chat.decide}
-    onPrompt={choosePrompt}
-  />
-  <div class="composer-area" id="chat-composer">
-    {#if chat.pending.length > 0}<p class="composer-notice">
-        先处理上方的保存确认，再继续对话。
-      </p>{/if}
-    <Composer
-      bind:value={chat.input}
-      meta={chat.meta}
-      disabled={!chat.available || !chat.status || chat.pending.length > 0}
-      busy={chat.busy}
-      onSend={chat.send}
-    />
-  </div>
 </AppShell>
 
 <Dialog.Root bind:open={diagnosticsOpen}>

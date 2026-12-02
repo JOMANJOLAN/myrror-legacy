@@ -1,17 +1,21 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { PanelLeft, Settings2, MessageCircle } from "@lucide/svelte";
+  import { Database, PanelLeft, Settings2 } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import Sidebar from "./Sidebar.svelte";
 
   let {
     children,
     onSettings,
+    onOpenEntry,
+    onNavigateChat,
     model,
     busy,
   }: {
     children: Snippet;
     onSettings: () => void;
+    onOpenEntry: (id: string) => void;
+    onNavigateChat: () => void;
     model?: string;
     busy: boolean;
   } = $props();
@@ -65,23 +69,13 @@
     aria-label="资料导航"
   >
     <div class="sidebar-expanded" hidden={collapsed} inert={collapsed}>
-      <Sidebar />
+      <Sidebar {onOpenEntry} {onNavigateChat} />
     </div>
     {#if collapsed}
-      <div class="sidebar-rail">
-        <Button
-          size="icon"
-          variant="ghost"
-          class="icon-button"
-          onclick={() => (collapsed = false)}
-          aria-label="展开资料侧栏"
-          aria-expanded={false}
-          aria-controls="desktop-library"
-          title="展开资料侧栏"
-        >
-          <PanelLeft size={18} strokeWidth={1.6} />
-        </Button>
-        <span>资料库</span>
+      <div class="sidebar-rail" aria-hidden="true">
+        <div class="rail-mark">
+          <Database size={18} strokeWidth={1.6} />
+        </div>
       </div>
     {/if}
     {#if !collapsed}
@@ -119,9 +113,6 @@
         >
           <PanelLeft size={18} strokeWidth={1.6} />
         </Button>
-        <span class="header-divider" aria-hidden="true"></span>
-        <MessageCircle size={15} class="header-chat-icon" strokeWidth={1.6} />
-        <span class="header-title">对话复盘</span>
       </div>
       <div class="header-right">
         {#if model}

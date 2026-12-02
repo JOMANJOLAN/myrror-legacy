@@ -29,3 +29,5 @@ export type AppStatus = {
   db_path: string;
   pending_count: number;
 };
+
+export type LibraryEntryKind = "people" | "diary" | "notes" | "saved";
