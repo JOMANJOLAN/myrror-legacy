@@ -8,8 +8,8 @@ export function createChat() {
   let messages = $state<ChatMessage[]>([]);
   let pending = $state<PendingConfirmation[]>([]);
   let status = $state<AppStatus | null>(null);
-  let phase = $state<Phase>("initializing");
-  let available = $state(false);
+  let phase = $state<Phase>("idle");
+  let available = $state(isDesktop());
   let error = $state("");
   let meta = $state("");
 
@@ -51,7 +51,11 @@ export function createChat() {
 
   async function send() {
     const text = input.trim();
-    if (!available || !status || !text || phase !== "idle" || pending.length > 0) return;
+    if (!available || !text || phase !== "idle" || pending.length > 0) return;
+
+    if (!status) await refresh();
+    if (!status || phase !== "idle" || pending.length > 0) return;
+
     phase = "sending";
     error = "";
     meta = "";

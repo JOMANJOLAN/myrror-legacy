@@ -1,5 +1,8 @@
 {
   "files.associations": {
     "**/apps/desktop/src/app.css": "tailwindcss"
-  }
+  },
+  "css.lint.validProperties": [
+    "app-region"
+  ]
 }

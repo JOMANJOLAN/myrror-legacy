@@ -1,6 +1,13 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { UI } from "$lib/config/ui";
+  import {
+    ArrowDown,
+    MessageSquareText,
+    Heart,
+    TrendingUp,
+  } from "@lucide/svelte";
+  import { tick, type Snippet } from "svelte";
+  import IconButton from "./IconButton.svelte";
   import type { ChatMessage, PendingConfirmation } from "$lib/types";
   import MessageItem from "./MessageItem.svelte";
   import ConfirmationPanel from "./ConfirmationPanel.svelte";
@@ -10,6 +17,7 @@
     pending,
     desktopAvailable,
     busy,
+    composer,
     onDecide,
     onPrompt,
   }: {
@@ -17,6 +25,7 @@
     pending: PendingConfirmation[];
     desktopAvailable: boolean;
     busy: boolean;
+    composer?: Snippet;
     onDecide: (approved: boolean) => void;
     onPrompt: (prompt: string) => void;
   } = $props();
@@ -24,14 +33,17 @@
   const prompts = [
     {
       title: "回看一次对话",
+      icon: MessageSquareText,
       text: "我想复盘一段对话，看看当时双方表达了什么需求。",
     },
     {
       title: "梳理一种感受",
+      icon: Heart,
       text: "最近有一种感受反复出现，我想从具体经历开始梳理。",
     },
     {
       title: "观察自己的变化",
+      icon: TrendingUp,
       text: "我想看看，最近面对同一类事情时，自己的回应发生了什么变化。",
     },
   ];
@@ -43,7 +55,8 @@
   function scrollChanged() {
     if (!viewport) return;
     following =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 100;
+      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <
+      UI.chat.followThreshold;
     if (following) hasNew = false;
   }
 
@@ -65,13 +78,13 @@
   });
 </script>
 
-<div class="thread-region">
-  <section
-    class="thread-scroll"
-    aria-label="对话"
-    bind:this={viewport}
-    onscroll={scrollChanged}
-  >
+<div
+  class="thread-region"
+  class:is-empty={messages.length === 0 && pending.length === 0}
+  bind:this={viewport}
+  onscroll={scrollChanged}
+>
+  <section class="thread-scroll" aria-label="对话">
     <div class="reading-width thread-content">
       {#if messages.length === 0}
         <div class="empty-conversation">
@@ -87,13 +100,10 @@
                 type="button"
                 onclick={() => onPrompt(prompt.text)}
                 disabled={busy}
+                aria-label={prompt.title}
               >
-                <span>{prompt.title}</span><span
-                  class="prompt-arrow"
-                  aria-hidden="true"
-                >
-                  ↗
-                </span>
+                <prompt.icon size={21} strokeWidth={1.6} aria-hidden="true" />
+                <span class="prompt-label" aria-hidden="true">{prompt.title}</span>
               </button>
             {/each}
           </div>
@@ -120,9 +130,14 @@
       {/if}
     </div>
   </section>
+  {#if composer}
+    <div class="composer-slot">{@render composer()}</div>
+  {/if}
   {#if hasNew && messages.length > 0}
     <div class="latest-button">
-      <Button variant="outline" size="sm" onclick={toLatest}>回到最新 ↓</Button>
+      <IconButton label="回到最新" variant="outline" onclick={toLatest}>
+        <ArrowDown size={17} />
+      </IconButton>
     </div>
   {/if}
 </div>

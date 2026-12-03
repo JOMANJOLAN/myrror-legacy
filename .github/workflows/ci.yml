@@ -1,0 +1,66 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Exact commit to check when called by the release workflow.
+        type: string
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.ref || '' }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+jobs:
+  check:
+    name: Check (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-2025
+          - name: linux-x64
+            os: ubuntu-22.04
+          - name: macos-arm64
+            os: macos-15
+          - name: macos-x64
+            os: macos-15-intel
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Set up desktop dependencies
+        uses: ./.github/actions/setup-desktop
+        with:
+          components: rustfmt,clippy
+          cache-key: checks
+      - name: Test release version validation
+        run: node --test .github/scripts/check-version.test.mjs
+      - name: Check application versions
+        run: node .github/scripts/check-version.mjs
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
+      - name: Check frontend
+        working-directory: apps/desktop
+        run: npm run check
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: npm run build
+      - name: Check Rust
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Test Rust
+        run: cargo test --workspace --all-targets --locked

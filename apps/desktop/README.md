@@ -2,7 +2,7 @@
 
 桌面端使用 Tauri 2 和 SvelteKit / TypeScript，是仓库中第一个真正调用 Agent 的图形入口。页面围绕一次具体经历对话；模型需要保存观察或人物档案时，会在页面内暂停并要求确认。
 
-在仓库根目录准备好 `config/models.json`（格式见 `config/models.json.example`），然后在 `apps/desktop` 下执行：
+在 `apps/desktop` 下启动桌面端，然后通过侧栏底部“设置 → 供应商”添加模型；也可以提前准备 `config/providers.json`（格式见 `config/providers.json.example`）。开发命令：
 
 ```sh
 npm ci
@@ -13,14 +13,15 @@ npm run tauri dev
 
 ## 配置与数据
 
-- 模型配置默认从当前目录向上查找 `config/models.json`；也可用 `MYRROR_MODELS` 指定绝对路径。选择哪个模型由 `MYRROR_MODEL` 决定，未设置时按模型 id 排序取第一个，重启后保持一致。
-- 应用数据写在本地 SQLite，默认路径为 `config/models.json` 所在项目根目录下的 `myrror.db`，CLI 与桌面端共用这套解析逻辑，可用 `MYRROR_DB` 覆盖。如果 `MYRROR_MODELS` 指向其他目录布局，默认库会按该配置文件的上两级推导，此时应显式设置 `MYRROR_DB`。数据库文件含个人材料，已由根目录 `.gitignore` 排除。
+- 应用运行配置为 `app.json`，管理 Agent 步数、输出上限、数据库连接池、查询预算、提示词与日志。完整位置规则、默认值和环境变量覆盖见 [应用配置与模型设置](../../docs/configuration.md)。
+- 模型页面支持新增、移除、编辑、默认模型与密钥管理；空白保留已有密钥，保存后在空闲会话中应用。运行中或有待确认任务时拒绝保存；不会清空对话历史。
+- `MYRROR_TARGET`、`MYRROR_PROVIDERS`、`MYRROR_DB` 继续覆盖模型选择、模型文件、数据库位置。桌面安装版可以在没有模型文件时打开设置，使用 Tauri 应用配置目录。
 - 桌面端复用命令行示例的单对话（id 为 `main`）：启动时从 Store 恢复已完成的事件和待确认执行，每轮执行结束后再写回。页面重载或应用重启后，待确认项仍可继续决定。
 - 模型请求只发生在用户发送消息或确认工具之后；保存类工具必须经过确认才会执行。批准时先把执行记录从 `pending` 领取为 `running`，再执行工具；确认失败会终止并清理该执行，界面同时清空确认区并重新拉取状态，需要重新发送消息。
 
 ## Rust 命令
 
-前端调用五个命令（`src-tauri/src/commands.rs`）：
+前端调用九个命令（`src-tauri/src/commands.rs`）：
 
 | 命令 | 用途 |
 | --- | --- |
@@ -29,6 +30,10 @@ npm run tauri dev
 | `pending_confirmations` | 恢复页面重载后仍待决定的工具调用 |
 | `chat_send` | 开始一轮执行，返回最终回答或待确认项 |
 | `chat_confirm` | 带着用户的批准/拒绝决定继续执行 |
+| `provider_settings` | 读取供应商配置，不返回已保存密钥 |
+| `save_provider_settings` | 校验、保存并应用模型连接与路由配置 |
+| `general_settings` | 读取常规设置与重启提示 |
+| `save_general_settings` | 保存常规设置，空闲应用 Agent 参数 |
 
 工具调用与检查结果不属于对话消息，只在确认区展示。确认决定按工具调用 id 匹配；遗漏的确认会被后端默认拒绝，避免误写入。
 

@@ -1,6 +1,9 @@
 //! Tauri 命令：只向前端暴露可序列化的状态与结果。
 
-use crate::session::{AppState, AppStatus, ChatMessageView, ChatOutcome, PendingConfirmation};
+use crate::{
+    error::CommandResult,
+    session::{AppState, AppStatus, ChatMessageView, ChatOutcome, PendingConfirmation},
+};
 use myrror_agent::ToolConfirmation;
 use serde::Deserialize;
 use tauri::State;
@@ -13,14 +16,18 @@ pub struct ConfirmationDecision {
 }
 
 #[tauri::command]
-pub async fn app_status(state: State<'_, AppState>) -> Result<AppStatus, String> {
+pub async fn app_status(state: State<'_, AppState>) -> CommandResult<AppStatus> {
+    let _operation = state.shutdown.operation().await?;
+
     let session = state.session().await?;
     let session = session.lock().await;
     Ok(session.status())
 }
 
 #[tauri::command]
-pub async fn chat_history(state: State<'_, AppState>) -> Result<Vec<ChatMessageView>, String> {
+pub async fn chat_history(state: State<'_, AppState>) -> CommandResult<Vec<ChatMessageView>> {
+    let _operation = state.shutdown.operation().await?;
+
     let session = state.session().await?;
     let session = session.lock().await;
     Ok(session.history())
@@ -29,29 +36,35 @@ pub async fn chat_history(state: State<'_, AppState>) -> Result<Vec<ChatMessageV
 #[tauri::command]
 pub async fn pending_confirmations(
     state: State<'_, AppState>,
-) -> Result<Vec<PendingConfirmation>, String> {
+) -> CommandResult<Vec<PendingConfirmation>> {
+    let _operation = state.shutdown.operation().await?;
+
     let session = state.session().await?;
     let session = session.lock().await;
     Ok(session.pending_confirmations())
 }
 
 #[tauri::command]
-pub async fn chat_send(input: String, state: State<'_, AppState>) -> Result<ChatOutcome, String> {
+pub async fn chat_send(input: String, state: State<'_, AppState>) -> CommandResult<ChatOutcome> {
+    let _operation = state.shutdown.operation().await?;
+
     let input = input.trim();
     if input.is_empty() {
-        return Err("input is empty".to_owned());
+        return Err(anyhow::anyhow!("input is empty").into());
     }
 
     let session = state.session().await?;
     let mut session = session.lock().await;
-    session.send(input).await
+    session.send(input).await.map_err(Into::into)
 }
 
 #[tauri::command]
 pub async fn chat_confirm(
     decisions: Vec<ConfirmationDecision>,
     state: State<'_, AppState>,
-) -> Result<ChatOutcome, String> {
+) -> CommandResult<ChatOutcome> {
+    let _operation = state.shutdown.operation().await?;
+
     let confirmations = decisions
         .into_iter()
         .map(|decision| ToolConfirmation {
@@ -64,5 +77,46 @@ pub async fn chat_confirm(
 
     let session = state.session().await?;
     let mut session = session.lock().await;
-    session.confirm(confirmations).await
+    session.confirm(confirmations).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn provider_settings(
+    state: State<'_, AppState>,
+) -> CommandResult<crate::settings::ProviderSettings> {
+    let _operation = state.shutdown.operation().await?;
+
+    state.provider_settings().await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn save_provider_settings(
+    input: crate::settings::SaveProviderSettings,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::settings::ProviderSettings> {
+    let _operation = state.shutdown.operation().await?;
+
+    state
+        .save_provider_settings(input)
+        .await
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn general_settings(
+    state: State<'_, AppState>,
+) -> CommandResult<crate::general_settings::GeneralSettings> {
+    let _operation = state.shutdown.operation().await?;
+
+    state.general_settings().await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn save_general_settings(
+    input: crate::general_settings::GeneralSettings,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::general_settings::GeneralSettings> {
+    let _operation = state.shutdown.operation().await?;
+
+    state.save_general_settings(input).await.map_err(Into::into)
 }

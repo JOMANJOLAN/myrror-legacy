@@ -1,0 +1,170 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build, for example v0.1.0.
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: "1"
+jobs:
+  validate:
+    name: Validate release tag
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Check out release source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Verify tag and application versions
+        id: version
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: node .github/scripts/check-version.mjs
+      - name: Require a commit from main
+        run: git merge-base --is-ancestor HEAD origin/main
+  checks:
+    name: Run release checks
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.validate.outputs.sha }}
+    permissions:
+      contents: read
+  build:
+    name: Package (${{ matrix.name }})
+    needs: [validate, checks]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+          - name: macos-arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+            bundles: dmg
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            bundles: dmg
+    steps:
+      - name: Check out validated source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.validate.outputs.sha }}
+          persist-credentials: false
+      - name: Set up desktop dependencies
+        uses: ./.github/actions/setup-desktop
+        with:
+          target: ${{ matrix.target }}
+          cache-key: release
+      - name: Build installers
+        uses: tauri-apps/tauri-action@v1
+        env:
+          # Ad-hoc signing requires no Apple Developer certificate.
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        with:
+          projectPath: apps/desktop
+          args: --ci --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+      - name: Upload installers
+        uses: actions/upload-artifact@v6
+        with:
+          name: myrror-${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe
+            target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+            target/${{ matrix.target }}/release/bundle/deb/*.deb
+            target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+  publish:
+    name: Create draft release
+    needs: [validate, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v7
+        with:
+          pattern: myrror-*
+          path: downloads
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          mkdir release-assets
+          find downloads -type f \( -name '*-setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -print0 |
+            while IFS= read -r -d '' file; do
+              name="$(basename "$file")"
+              if [[ -e "release-assets/$name" ]]; then
+                echo "Duplicate installer name: $name" >&2
+                exit 1
+              fi
+              cp "$file" "release-assets/$name"
+            done
+          if [[ $(find release-assets -type f | wc -l) -ne 5 ]]; then
+            echo 'Expected Windows, Linux DEB/AppImage, and both macOS installers.' >&2
+            exit 1
+          fi
+          cd release-assets
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+      - name: Create or update the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+        run: |
+          if gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft' > draft-status.txt; then
+            if [[ $(cat draft-status.txt) != true ]]; then
+              echo 'Refusing to overwrite a published release. Use a new version tag.' >&2
+              exit 1
+            fi
+          else
+            flags=()
+            if [[ "$PRERELEASE" == true ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "Myrror $RELEASE_TAG" \
+              --notes 'Windows x64, Linux x64, and macOS Apple Silicon / Intel installers. Ready for installation testing. Developer certificate signing and automatic updates are not configured.' \
+              "${flags[@]}"
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber

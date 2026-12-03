@@ -1,0 +1,45 @@
+name: Set up desktop build
+description: Install shared Node, Rust and native Tauri dependencies.
+inputs:
+  components:
+    description: Rust components required by the caller.
+    default: ""
+  target:
+    description: Rust target triple required by the caller.
+    default: ""
+  cache-key:
+    description: Separate check and release caches.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install Linux dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --no-install-recommends -y \
+          build-essential curl wget file libwebkit2gtk-4.1-dev \
+          libayatana-appindicator3-dev librsvg2-dev libxdo-dev \
+          libssl-dev patchelf xdg-utils
+    - name: Set up Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: apps/desktop/package-lock.json
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.target }}
+    - name: Cache Rust dependencies
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: ". -> target"
+        shared-key: ${{ inputs.cache-key }}-${{ runner.arch }}
+        save-if: ${{ github.event_name != 'pull_request' }}
+    - name: Install frontend dependencies
+      shell: bash
+      working-directory: apps/desktop
+      run: npm ci

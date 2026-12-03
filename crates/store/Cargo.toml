@@ -9,6 +9,7 @@ myrror-common = { workspace = true }
 
 # External
 chrono = { workspace = true }
+futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }

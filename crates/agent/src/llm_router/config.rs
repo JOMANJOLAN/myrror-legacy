@@ -1,239 +1,245 @@
-//! 模型配置。
-//!
-//! 兼容现有 `my-ai-agent` 的 `config/models.json` 格式：一个数组，每项描述一个
-//! provider，包含多个模型 id、base URL、API key 与 extra body。也兼容
-//! `{ "models": { id: {...} } }` 的映射形式。
+//! 供应商中心配置。结构参考 cc-switch，由 Myrror 独立保存；不读取旧模型配置。
 
-use crate::error::AgentError;
+use super::RouteConfig;
+use crate::AgentError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
+    collections::{HashMap, HashSet},
+    path::Path,
 };
 
-/// 模型协议。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
-    /// OpenAI 风格的 Chat Completions。
     #[default]
     ChatCompletions,
 }
 
-/// 一个模型 id 对应的配置。
+/// 一个供应商下的模型。ID 是稳定引用，model 是发给供应商的实际模型名称。
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelConfig {
-    /// 实际模型 id。
+    pub id: String,
+
     pub model: String,
 
-    /// 协议。
     #[serde(default)]
-    pub protocol: Protocol,
+    pub stream: bool,
 
-    /// 自定义 base URL。
     #[serde(default)]
-    pub base_url: Option<String>,
+    pub extra_body: Option<Value>,
+}
 
-    /// 直接的 API key（本地配置，文件不应提交）。
+/// 供应商的 URL 与凭据由其下的模型共享，不在各模型中复制密钥。
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Provider {
+    pub id: String,
+
+    pub name: String,
+
+    pub provider_type: String,
+
+    pub base_url: String,
+
     #[serde(default)]
     pub api_key: Option<String>,
 
-    /// 保存 API key 的环境变量名；优先于 `api_key`。
     #[serde(default)]
     pub api_key_env: Option<String>,
 
-    /// 额外请求字段；按操作名存放，例如 `Agent::run`。
     #[serde(default)]
-    pub extra_body: Option<Value>,
+    pub protocol: Protocol,
 
-    /// 是否使用流式；`None` 视为 `false`（验证阶段默认非流式），显式设 `true` 才启用。
+    pub models: Vec<ModelConfig>,
+
     #[serde(default)]
-    pub stream: Option<bool>,
+    pub website_url: Option<String>,
+
+    #[serde(default)]
+    pub notes: Option<String>,
+
+    #[serde(default)]
+    pub sort_index: u32,
 }
 
-/// 配置文件中的一个 provider 条目。
-#[derive(Deserialize)]
-struct ProviderEntry {
-    models: Vec<String>,
-
-    #[serde(default)]
-    protocol: Protocol,
-
-    #[serde(default)]
-    base_url: Option<String>,
-
-    #[serde(default)]
-    api_key: Option<String>,
-
-    #[serde(default)]
-    api_key_env: Option<String>,
-
-    #[serde(default)]
-    extra_body: Option<Value>,
-
-    #[serde(default)]
-    stream: Option<bool>,
-}
-
-/// 模型注册表：模型 id → 配置。
 #[derive(Clone, Default, Serialize, Deserialize)]
-pub struct ModelRegistry {
-    /// 全部模型配置。
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProviderRegistry {
+    pub providers: HashMap<String, Provider>,
+
     #[serde(default)]
-    pub models: HashMap<String, ModelConfig>,
+    pub routes: HashMap<String, RouteConfig>,
+
+    #[serde(default)]
+    pub current_target: Option<String>,
 }
 
-impl ModelRegistry {
-    /// 从 JSON 文件读取。
-    ///
-    /// 支持两种外形：
-    ///
-    /// - provider 数组：`[{ "models": ["a","b"], "base_url": ..., "api_key": ... }]`；
-    /// - 映射：`{ "models": { "a": { ... } } }` 或直接 `{ "a": { ... } }`。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetView {
+    pub key: String,
+
+    pub label: String,
+
+    pub is_route: bool,
+}
+
+impl ProviderRegistry {
     pub fn from_file(path: impl AsRef<Path>) -> Result<Self, AgentError> {
-        let text = std::fs::read_to_string(path).map_err(AgentError::Io)?;
-        let value = serde_json::from_str(&text).map_err(AgentError::Json)?;
+        Self::from_json(&std::fs::read_to_string(path).map_err(AgentError::Io)?)
+    }
 
-        let models = match value {
-            Value::Array(items) => {
-                let entries = serde_json::from_value::<Vec<ProviderEntry>>(Value::Array(items))
-                    .map_err(AgentError::Json)?;
+    pub fn from_json(text: &str) -> Result<Self, AgentError> {
+        serde_json::from_str(text).map_err(AgentError::Json)
+    }
 
-                let mut models = HashMap::new();
+    pub fn resolve_model(&self, key: &str) -> Result<(&Provider, &ModelConfig), AgentError> {
+        let (provider_id, model_id) = key
+            .strip_prefix("model:")
+            .and_then(|key| key.split_once(':'))
+            .ok_or_else(|| AgentError::Config("invalid provider/model target".into()))?;
+        let provider = self
+            .providers
+            .get(provider_id)
+            .ok_or_else(|| AgentError::Config("target provider does not exist".into()))?;
+        let model = provider
+            .models
+            .iter()
+            .find(|model| model.id == model_id)
+            .ok_or_else(|| AgentError::Config("target model does not exist".into()))?;
+        Ok((provider, model))
+    }
 
-                for entry in entries {
-                    for id in entry.models {
-                        models.insert(
-                            id.clone(),
-                            ModelConfig {
-                                model: id,
-                                protocol: entry.protocol,
-                                base_url: entry.base_url.clone(),
-                                api_key: entry.api_key.clone(),
-                                api_key_env: entry.api_key_env.clone(),
-                                extra_body: entry.extra_body.clone(),
-                                stream: entry.stream,
-                            },
-                        );
-                    }
-                }
-                models
+    pub fn contains_target(&self, key: &str) -> bool {
+        key.strip_prefix("route:")
+            .is_some_and(|id| self.routes.contains_key(id))
+            || self.resolve_model(key).is_ok()
+    }
+
+    pub fn targets(&self) -> Vec<TargetView> {
+        let mut providers = self.providers.values().collect::<Vec<_>>();
+        providers
+            .sort_by(|a, b| (a.sort_index, &a.name, &a.id).cmp(&(b.sort_index, &b.name, &b.id)));
+        let mut targets = Vec::new();
+        for provider in providers {
+            for model in &provider.models {
+                targets.push(TargetView {
+                    key: format!("model:{}:{}", provider.id, model.id),
+                    label: format!("{} / {}", provider.name, model.model),
+                    is_route: false,
+                });
             }
-            Value::Object(mut object) => {
-                let mapping = match object.remove("models") {
-                    Some(Value::Object(mapping)) => mapping,
-                    Some(_) => {
-                        return Err(AgentError::Config(
-                            "models field must be a model mapping".into(),
-                        ));
-                    }
-                    None => object,
-                };
-                serde_json::from_value(Value::Object(mapping)).map_err(AgentError::Json)?
-            }
-            _ => {
+        }
+        let mut routes = self.routes.iter().collect::<Vec<_>>();
+        routes.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+        targets.extend(routes.into_iter().map(|(id, route)| TargetView {
+            key: format!("route:{id}"),
+            label: route.name.clone(),
+            is_route: true,
+        }));
+        targets
+    }
+
+    pub fn target_id(&self, override_id: Option<&str>) -> Result<String, AgentError> {
+        let key = override_id
+            .map(str::to_owned)
+            .or_else(|| self.current_target.clone())
+            .or_else(|| self.targets().first().map(|target| target.key.clone()))
+            .ok_or_else(|| {
+                AgentError::Config("尚未配置供应商，请打开设置添加供应商与模型。".into())
+            })?;
+        if !self.contains_target(&key) {
+            return Err(AgentError::Config("selected target does not exist".into()));
+        }
+        Ok(key)
+    }
+
+    pub fn validate(&self) -> Result<(), AgentError> {
+        if self.providers.len() > 128 || self.routes.len() > 128 {
+            return Err(AgentError::Config("too many providers or routes".into()));
+        }
+        for (id, provider) in &self.providers {
+            valid_id(id)?;
+            if provider.id != *id
+                || provider.name.trim().is_empty()
+                || provider.provider_type.trim().is_empty()
+                || provider.models.is_empty()
+                || provider.models.len() > 128
+            {
                 return Err(AgentError::Config(
-                    "model config must be an array or object".into(),
+                    "invalid provider identity, name or models".into(),
                 ));
             }
-        };
-
-        Ok(Self { models })
-    }
-
-    /// 按模型 id 查找配置。
-    pub fn get(&self, id: &str) -> Option<&ModelConfig> {
-        self.models.get(id)
-    }
-
-    /// 未指定模型时的默认选择：按 id 排序取第一个，避免 HashMap 迭代顺序导致重启换模型。
-    pub fn default_model_id(&self) -> Option<&str> {
-        self.models.keys().min().map(String::as_str)
-    }
-}
-
-/// 查找模型配置：优先 `MYRROR_MODELS`，否则从当前目录向上找 `config/models.json`。
-pub fn find_model_config() -> Result<PathBuf, AgentError> {
-    if let Ok(path) = std::env::var("MYRROR_MODELS") {
-        let path = PathBuf::from(path);
-        if !path.is_file() {
-            return Err(AgentError::Config(format!(
-                "MYRROR_MODELS points to a missing file: {}",
-                path.display()
-            )));
-        }
-        return Ok(path);
-    }
-
-    let cwd = std::env::current_dir().map_err(AgentError::Io)?;
-    for dir in cwd.ancestors() {
-        let candidate = dir.join("config/models.json");
-        if candidate.is_file() {
-            return Ok(candidate);
-        }
-    }
-    Err(AgentError::Config(format!(
-        "cannot find config/models.json from {}; set MYRROR_MODELS",
-        cwd.display()
-    )))
-}
-
-/// 默认数据库放在模型配置所在的项目根，避免不同启动目录打开不同的库。
-pub fn default_db_path(config_path: &Path) -> PathBuf {
-    config_path
-        .parent()
-        .and_then(Path::parent)
-        .unwrap_or_else(|| Path::new("."))
-        .join("myrror.db")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write_temp(name: &str, content: &str) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("myrror-{name}-{}.json", std::process::id()));
-        std::fs::write(&path, content).unwrap();
-        path
-    }
-
-    #[test]
-    fn reads_provider_array() {
-        let path = write_temp(
-            "models-array",
-            r#"[
+            let url = reqwest::Url::parse(&provider.base_url)
+                .map_err(|_| AgentError::Config("invalid provider URL".into()))?;
+            if !matches!(url.scheme(), "https" | "http")
+                || url.host_str().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return Err(AgentError::Config(
+                    "provider URL must be http(s) without embedded credentials".into(),
+                ));
+            }
+            if provider
+                .api_key
+                .as_ref()
+                .is_some_and(|key| key.chars().any(char::is_control))
+            {
+                return Err(AgentError::Config(
+                    "API key contains control characters".into(),
+                ));
+            }
+            let mut models = HashSet::new();
+            for model in &provider.models {
+                valid_id(&model.id)?;
+                if !models.insert(&model.id)
+                    || model.model.trim().is_empty()
+                    || model
+                        .extra_body
+                        .as_ref()
+                        .is_some_and(|value| !value.is_object())
                 {
-                    "models": ["m1", "m2"],
-                    "base_url": "https://example.test",
-                    "api_key": "k",
-                    "extra_body": { "thinking": { "type": "disabled" } }
+                    return Err(AgentError::Config(
+                        "invalid or duplicate provider model".into(),
+                    ));
                 }
-            ]"#,
-        );
-
-        let registry = ModelRegistry::from_file(&path).unwrap();
-        let m1 = registry.get("m1").unwrap();
-
-        assert_eq!(m1.model, "m1");
-        assert_eq!(m1.base_url.as_deref(), Some("https://example.test"));
-        assert_eq!(m1.api_key.as_deref(), Some("k"));
-        assert!(registry.get("m2").is_some());
-
-        assert_eq!(registry.default_model_id(), Some("m1"));
-        let _ = std::fs::remove_file(&path);
+            }
+        }
+        for (id, route) in &self.routes {
+            valid_id(id)?;
+            if route.name.trim().is_empty() {
+                return Err(AgentError::Config("route name is required".into()));
+            }
+            route.validate()?;
+            let mut seen = HashSet::new();
+            for target in &route.targets {
+                self.resolve_model(target)?;
+                if !seen.insert(target) {
+                    return Err(AgentError::Config("duplicate route target".into()));
+                }
+            }
+        }
+        if self
+            .current_target
+            .as_ref()
+            .is_some_and(|key| !self.contains_target(key))
+        {
+            return Err(AgentError::Config("selected target does not exist".into()));
+        }
+        Ok(())
     }
+}
 
-    #[test]
-    fn reads_model_mapping() {
-        let path = write_temp(
-            "models-map",
-            r#"{"models":{"m":{"model":"gpt-test","protocol":"chat_completions"}}}"#,
-        );
-
-        let registry = ModelRegistry::from_file(&path).unwrap();
-        assert_eq!(registry.get("m").unwrap().model, "gpt-test");
-
-        let _ = std::fs::remove_file(&path);
+fn valid_id(id: &str) -> Result<(), AgentError> {
+    if id.is_empty() || id != id.trim() || id.contains(':') || id.chars().any(char::is_control) {
+        return Err(AgentError::Config(
+            "IDs must be stable, nonempty and contain no colon or control character".into(),
+        ));
     }
+    Ok(())
 }

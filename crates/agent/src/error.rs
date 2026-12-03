@@ -38,6 +38,15 @@ pub enum AgentError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LlmError {
+    #[error("model request timed out")]
+    RequestTimeout,
+
+    #[error("model stream ended before returning data")]
+    EmptyStream,
+
+    #[error("model stream stalled")]
+    StreamTimeout,
+
     #[error("openai error: {0}")]
     OpenAIError(#[source] async_openai::error::OpenAIError),
 }

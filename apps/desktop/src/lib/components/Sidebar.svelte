@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { UI } from "$lib/config/ui";
   import { assets } from "$app/paths";
   import { Tween } from "svelte/motion";
   import { cubicOut } from "svelte/easing";
@@ -11,14 +12,17 @@
     Users,
     MessageCircle,
     Plus,
+    Settings,
   } from "@lucide/svelte";
 
   let {
     onOpenEntry,
     onNavigateChat,
+    onSettings,
   }: {
     onOpenEntry: (id: string) => void;
     onNavigateChat: () => void;
+    onSettings: () => void;
   } = $props();
 
   const sections = [
@@ -54,7 +58,7 @@
   let expandedSection = $state("");
   const growth = new Tween(
     sections.map(() => 0),
-    { duration: 220, easing: cubicOut },
+    { duration: UI.sidebar.animationMs, easing: cubicOut },
   );
 
   $effect(() => {
@@ -63,7 +67,7 @@
       {
         duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? 0
-          : 220,
+          : UI.sidebar.animationMs,
       },
     );
   });
@@ -134,4 +138,16 @@
       </Accordion.Item>
     {/each}
   </Accordion.Root>
+  <div class="sidebar-footer">
+    <Button
+      size="icon"
+      variant="ghost"
+      class="icon-button sidebar-settings size-8"
+      onclick={onSettings}
+      aria-label="设置"
+      title="设置"
+    >
+      <Settings size={17} strokeWidth={1.6} />
+    </Button>
+  </div>
 </div>

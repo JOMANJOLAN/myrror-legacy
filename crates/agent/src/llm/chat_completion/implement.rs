@@ -3,11 +3,13 @@ use crate::{
     agent::{ToolCall, context::TokenUsage},
     error::{AgentError, LlmError},
     llm::{ChatModel, ChatRequest, ChatResponse, ChatStream},
-    llm_router::ModelConfig,
+    llm_router::{ModelConfig, Provider},
 };
 use async_openai::{
     Client,
     config::OpenAIConfig,
+    error::{ApiError, ApiErrorResponse, OpenAIError},
+    middleware::HttpRequestFactory,
     types::chat::{
         ChatCompletionMessageToolCall, ChatCompletionMessageToolCalls, ChatCompletionStreamOptions,
         CreateChatCompletionRequest, CreateChatCompletionRequestArgs, CreateChatCompletionResponse,
@@ -37,36 +39,76 @@ pub struct ChatCompletionClient {
 }
 
 impl ChatCompletionClient {
-    /// 根据模型配置创建客户端。API key 优先取 `api_key_env` 指定的环境变量，
-    /// 其次取 `api_key`，都没有时使用 async-openai 的默认环境变量。
-    pub fn new(config: &ModelConfig) -> Result<Self, AgentError> {
-        let mut openai = OpenAIConfig::new();
+    /// 供应商连接与其下的具体模型独立传入；凭据只从该供应商显式配置读取。
+    pub fn new(provider: &Provider, config: &ModelConfig) -> Result<Self, AgentError> {
+        let mut openai = OpenAIConfig::new()
+            .with_api_base(provider.base_url.trim_end_matches('/'))
+            .with_api_key("")
+            .with_org_id("")
+            .with_project_id("");
 
-        if let Some(base_url) = &config.base_url {
-            openai = openai.with_api_base(base_url);
-        }
-
-        if let Some(env) = &config.api_key_env {
-            let key = std::env::var(env).map_err(|_| {
+        let key = match &provider.api_key_env {
+            Some(env) => Some(std::env::var(env).map_err(|_| {
                 AgentError::Config(format!("environment variable {env} is not set"))
-            })?;
-            openai = openai.with_api_key(key);
-        } else if let Some(key) = &config.api_key {
+            })?),
+            None => provider.api_key.clone(),
+        };
+        if let Some(key) = key {
+            if key.chars().any(char::is_control) {
+                return Err(AgentError::Config(
+                    "API key contains control characters".into(),
+                ));
+            }
             openai = openai.with_api_key(key);
         }
+
+        let http = reqwest::Client::builder()
+            .build()
+            .map_err(|error| AgentError::Llm(LlmError::OpenAIError(OpenAIError::Reqwest(error))))?;
+        let transport = http.clone();
+        let service = tower::service_fn(move |factory: HttpRequestFactory| {
+            let transport = transport.clone();
+            async move {
+                let mut request = factory.build().await?;
+                if request
+                    .headers()
+                    .get(reqwest::header::AUTHORIZATION)
+                    .is_some_and(|value| value.as_bytes() == b"Bearer ")
+                {
+                    request.headers_mut().remove(reqwest::header::AUTHORIZATION);
+                }
+                let response = transport
+                    .execute(request)
+                    .await
+                    .map_err(|error| OpenAIError::Reqwest(error.without_url()))?;
+                let status = response.status();
+                if !status.is_success() {
+                    // 在 SDK 读取错误正文之前保留状态码，避免正文进入日志或错误消息。
+                    return Err(OpenAIError::ApiError(ApiErrorResponse {
+                        status_code: status,
+                        api_error: ApiError {
+                            message: format!("upstream returned HTTP {}", status.as_u16()),
+                            ..Default::default()
+                        },
+                    }));
+                }
+                Ok(response)
+            }
+        });
+        let client = Client::build(http, openai).with_http_service(service);
 
         let extra_body = config.extra_body.clone();
-        let streaming = config.stream.unwrap_or(false);
+        let streaming = config.stream;
 
         tracing::debug!(
             model = %config.model,
-            base_url = ?config.base_url,
+            provider = %provider.id,
             streaming,
             "chat completion client created"
         );
 
         Ok(Self {
-            client: Client::with_config(openai),
+            client,
             model: config.model.clone(),
             extra_body,
             streaming,
@@ -121,10 +163,10 @@ impl ChatCompletionClient {
             "chat completion request"
         );
 
-        Ok(builder
+        builder
             .build()
             .map_err(LlmError::OpenAIError)
-            .map_err(AgentError::Llm)?)
+            .map_err(AgentError::Llm)
     }
 
     fn get_yot(&self, index: &str) -> Option<Value> {
@@ -221,5 +263,75 @@ impl ChatModel for ChatCompletionClient {
         });
 
         Ok(Box::pin(stream))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    #[test]
+    fn api_base_trailing_slashes_are_normalized() {
+        use async_openai::config::Config;
+        let provider: Provider = serde_json::from_str(r#"{"id":"p","name":"Test","providerType":"custom","baseUrl":"https://example.test/v1/","models":[{"id":"m","model":"test"}]}"#).unwrap();
+        let client = ChatCompletionClient::new(&provider, &provider.models[0]).unwrap();
+        assert_eq!(
+            client.client.config().url("/chat/completions"),
+            "https://example.test/v1/chat/completions"
+        );
+        assert!(
+            client
+                .client
+                .config()
+                .headers()
+                .get("authorization")
+                .is_some_and(|value| value.as_bytes() == b"Bearer ")
+        );
+    }
+
+    #[tokio::test]
+    async fn plaintext_gateway_errors_keep_status_without_echoing_response_bodies() {
+        for status in [429, 503] {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0_u8; 4096];
+                let received = socket.read(&mut request).await.unwrap();
+                assert!(received > 0);
+                let body = "private upstream body";
+                let response = format!(
+                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            });
+            let provider: Provider = serde_json::from_value(serde_json::json!({
+                "id":"test", "name":"Test", "providerType":"custom", "baseUrl":format!("http://{address}"),
+                "apiKey":"test-key", "models":[{"id":"m", "model":"test"}]
+            })).unwrap();
+            let client = ChatCompletionClient::new(&provider, &provider.models[0]).unwrap();
+            let error = client
+                .complete(ChatRequest {
+                    model: "test".into(),
+                    messages: vec![],
+                    tools: vec![],
+                    max_tokens: None,
+                })
+                .await
+                .err()
+                .unwrap();
+            let text = error.to_string();
+            assert!(
+                text.contains(&status.to_string()),
+                "status must be preserved"
+            );
+            assert!(!text.contains("private upstream body"));
+            server.await.unwrap();
+        }
     }
 }

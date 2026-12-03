@@ -4,7 +4,7 @@
 //! cargo run -p agent --example chat -- [model-id]
 //! ```
 //!
-//! - 读取 `config/models.json`（格式见 `config/models.json.example`）；
+//! - 读取 `config/providers.json`（格式见 `config/providers.json.example`）；
 //! - 打开 `myrror.db`（可用 `MYRROR_DB` 覆盖）；
 //! - 注册内置工具，跑 `run_turn` / `resume`；
 //! - 只打印回答和工具确认，不做流式输出。
@@ -14,86 +14,84 @@
 use agent::{
     Agent, AgentOutcome, Conversation, Event, PendingToolCall, ToolConfirmation,
     agent::ToolCall,
-    llm_router::{ModelRegistry, build_client, default_db_path, find_model_config},
+    config::{AppConfig, ConfigPaths, init_logging},
+    llm_router::{ProviderRegistry, build_client},
     tools::{builtin_tools, into_toolbox},
 };
+use anyhow::{Context, Result};
 use myrror_store::Store;
 use std::{
     env,
     io::{self, Write},
-    path::PathBuf,
     sync::Arc,
 };
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_max_level(tracing_subscriber::filter::LevelFilter::INFO)
-        .init();
+async fn main() -> Result<()> {
+    let paths =
+        ConfigPaths::discover(None).context("failed to locate application configuration")?;
+    let config = AppConfig::load(&paths).context("failed to load application configuration")?;
+    init_logging(&config.logging).context("failed to initialize logging")?;
 
-    let config_path = find_model_config()?;
-    let registry = ModelRegistry::from_file(&config_path)?;
-
-    let model_id = env::args()
+    let registry = ProviderRegistry::from_file(paths.providers_file(&config))
+        .context("failed to load provider configuration")?;
+    let override_model = env::args()
         .nth(1)
-        .or_else(|| env::var("MYRROR_MODEL").ok())
-        .or_else(|| registry.default_model_id().map(str::to_owned))
-        .ok_or("no models in config/models.json")?;
-
-    let model_config = registry
-        .get(&model_id)
-        .ok_or_else(|| format!("model config not found: {model_id}"))?;
-
-    let client = build_client(&registry, &model_id)?;
-
-    let db_path = env::var("MYRROR_DB")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| default_db_path(&config_path))
-        .to_string_lossy()
-        .into_owned();
-
-    let store = Arc::new(Store::open(&db_path).await?);
-
-    let toolbox = into_toolbox(builtin_tools(Arc::clone(&store)))?;
-
-    let instructions = Some(
-        concat!(
-            "You are Myrror, a self-reflection assistant.\n",
-            "Cite original messages for important conclusions.\n",
-            "State evidence gaps instead of inventing.\n",
-            "Use tools to save observations or profile facts only with user confirmation.\n"
-        )
-        .into(),
+        .or_else(|| env::var("MYRROR_TARGET").ok());
+    let model_id = registry
+        .target_id(override_model.as_deref())
+        .context("failed to resolve model target")?;
+    let client = build_client(&registry, &model_id).context("failed to build model client")?;
+    let db_path = paths.database_file(&config).to_string_lossy().into_owned();
+    let store = Arc::new(
+        Store::open_with_config(&db_path, &config.database, &config.query)
+            .await
+            .with_context(|| format!("failed to open database: {db_path}"))?,
     );
+    let toolbox = into_toolbox(builtin_tools(Arc::clone(&store)))
+        .context("failed to register agent tools")?;
 
     let agent = Agent::new(
         client,
-        model_config.model.clone(),
-        instructions,
+        model_id.clone(),
+        config
+            .instructions(&paths)
+            .context("failed to load agent instructions")?,
         toolbox,
         Arc::clone(&store),
-    );
+    )
+    .with_runtime_config(&config.agent);
 
     let conversation_id = "main";
 
-    let raw_events = store.load_conversation_events(conversation_id).await?;
+    let raw_events = store
+        .load_conversation_events(conversation_id)
+        .await
+        .context("failed to load conversation history")?;
 
     let events = raw_events
         .iter()
         .map(|json| serde_json::from_str::<Event>(json))
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, _>>()
+        .context("failed to decode conversation history")?;
 
     let mut conversation = Conversation::from_events(conversation_id, events);
 
-    println!("Myrror (model {model_id}, db {db_path})");
+    println!("Myrror (model {}, db {})", model_id, db_path);
     println!("Type /quit to exit.");
 
     loop {
         print!("you> ");
-        io::stdout().flush()?;
+        io::stdout()
+            .flush()
+            .context("failed to flush terminal output")?;
 
         let mut input = String::new();
-        if io::stdin().read_line(&mut input)? == 0 {
+        if io::stdin()
+            .read_line(&mut input)
+            .context("failed to read chat input")?
+            == 0
+        {
             break;
         }
 
@@ -105,7 +103,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             break;
         }
 
-        let mut outcome = agent.run_turn(&mut conversation, input).await?;
+        let mut outcome = agent
+            .run_turn(&mut conversation, input)
+            .await
+            .context("agent turn failed")?;
 
         loop {
             match outcome {
@@ -132,10 +133,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     {
                         println!("- {}：{}", name, confirmation_message);
                         print!("approve? (y/n) ");
-                        io::stdout().flush()?;
+                        io::stdout()
+                            .flush()
+                            .context("failed to flush terminal output")?;
 
                         let mut answer = String::new();
-                        io::stdin().read_line(&mut answer)?;
+                        io::stdin()
+                            .read_line(&mut answer)
+                            .context("failed to read tool confirmation")?;
 
                         let approved = answer.trim().eq_ignore_ascii_case("y");
                         confirmations.push(ToolConfirmation {
@@ -148,7 +153,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                     outcome = agent
                         .resume(&mut conversation, pending, confirmations)
-                        .await?;
+                        .await
+                        .context("failed to resume confirmed execution")?;
                 }
             }
         }

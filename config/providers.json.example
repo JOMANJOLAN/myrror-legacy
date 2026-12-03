@@ -1,0 +1,30 @@
+{
+  "providers": {
+    "deepseek": {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "providerType": "deepseek",
+      "baseUrl": "https://api.deepseek.com",
+      "apiKeyEnv": "DEEPSEEK_API_KEY",
+      "protocol": "chat_completions",
+      "models": [
+        { "id": "flash", "model": "deepseek-flash", "stream": false }
+      ],
+      "websiteUrl": "https://www.deepseek.com",
+      "notes": "填入你实际使用的模型名称；API Key 在供应商层配置。",
+      "sortIndex": 0
+    }
+  },
+  "routes": {
+    "daily": {
+      "name": "日常复盘",
+      "targets": ["model:deepseek:flash"],
+      "failover": true,
+      "requestTimeoutMs": 60000,
+      "streamIdleTimeoutMs": 120000,
+      "failureThreshold": 3,
+      "cooldownMs": 30000
+    }
+  },
+  "currentTarget": "route:daily"
+}

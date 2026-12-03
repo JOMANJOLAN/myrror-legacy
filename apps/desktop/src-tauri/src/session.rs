@@ -1,26 +1,26 @@
 //! 桌面端会话状态。
 //!
 //! Agent、对话历史和一次待确认的执行放在同一个可变会话里，由 Tauri 命令串行访问。
-//! 模型配置和数据路径沿用命令行示例：根目录的 `config/models.json` 与本地 SQLite。
+//! 模型配置和数据路径沿用命令行示例：根目录的 `config/providers.json` 与本地 SQLite。
 
+use crate::shutdown::Shutdown;
+use anyhow::{Context, Result, bail};
 use myrror_agent::{
     Agent, AgentOutcome, ContentItem, Conversation, Event, PendingExecution, PendingToolCall,
     ToolConfirmation,
-    llm_router::{ModelRegistry, build_client, default_db_path, find_model_config},
+    config::{AppConfig, ConfigPaths},
+    llm_router::{ProviderRegistry, build_client},
     tools::{builtin_tools, into_toolbox},
 };
 use myrror_store::Store;
 use serde::Serialize;
-use std::{env, sync::Arc};
+use std::{
+    env,
+    sync::{Arc, atomic::AtomicBool},
+};
 use tokio::sync::{Mutex, OnceCell};
 
-const CONVERSATION_ID: &str = "main";
-
-const INSTRUCTIONS: &str = "\
-你是 Myrror，一个基于个人经历的自省助手。
-重要结论要关联具体材料；证据不足时说明缺口，不要编造动机或背景。
-保存观察和人物档案需要用户确认；建议要具体、可执行，并说明收益与代价。
-";
+pub(crate) const CONVERSATION_ID: &str = "main";
 
 /// 当前状态。
 #[derive(Debug, Serialize)]
@@ -63,15 +63,54 @@ pub enum ChatOutcome {
 }
 
 /// 首次命令调用时才初始化会话，避免阻塞 Tauri 的同步 setup。
-#[derive(Default)]
 pub struct AppState {
-    session: OnceCell<Mutex<Session>>,
+    pub(crate) shutdown: Shutdown,
+
+    pub(crate) session: OnceCell<Mutex<Session>>,
+
+    pub(crate) settings_lock: Mutex<()>,
+
+    pub(crate) paths: ConfigPaths,
+
+    pub(crate) restart_required: AtomicBool,
 }
 
 impl AppState {
-    pub async fn session(&self) -> Result<&Mutex<Session>, String> {
+    pub fn new(paths: ConfigPaths) -> Self {
+        Self {
+            shutdown: Shutdown::default(),
+            session: OnceCell::new(),
+            settings_lock: Mutex::new(()),
+            paths,
+            restart_required: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) async fn finish_shutdown(&self) {
+        self.shutdown
+            .finish(async {
+                // 不触发惰性初始化；退出时没有打开的 Store 就没有资源需要清理。
+                if let Some(session) = self.session.get() {
+                    let store = session.lock().await.store();
+                    store.close().await;
+                }
+            })
+            .await;
+    }
+
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "初始化和设置保存必须串行，使用异步锁避免阻塞线程"
+    )]
+    pub async fn session(&self) -> Result<&Mutex<Session>> {
+        if let Some(session) = self.session.get() {
+            return Ok(session);
+        }
+
+        let _guard = self.settings_lock.lock().await;
+
         self.session
-            .get_or_try_init(|| async { Ok(Mutex::new(Session::open().await?)) })
+            .get_or_try_init(|| async { Ok(Mutex::new(Session::open(&self.paths).await?)) })
             .await
     }
 }
@@ -86,48 +125,36 @@ pub struct Session {
 }
 
 impl Session {
-    async fn open() -> Result<Self, String> {
-        let config_path = find_model_config().map_err(|err| err.to_string())?;
-        let registry = ModelRegistry::from_file(&config_path).map_err(|err| err.to_string())?;
-        let model_id = env::var("MYRROR_MODEL")
-            .ok()
-            .or_else(|| registry.default_model_id().map(str::to_owned))
-            .ok_or_else(|| format!("no models in {}", config_path.display()))?;
-        let model_config = registry
-            .get(&model_id)
-            .ok_or_else(|| format!("model config not found: {model_id}"))?;
-        let client = build_client(&registry, &model_id).map_err(|err| err.to_string())?;
-
-        let db_path = env::var("MYRROR_DB")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|_| default_db_path(&config_path))
-            .to_string_lossy()
-            .into_owned();
-        let store = Arc::new(Store::open(&db_path).await.map_err(|err| err.to_string())?);
-        let toolbox =
-            into_toolbox(builtin_tools(Arc::clone(&store))).map_err(|err| err.to_string())?;
-        let agent = Agent::new(
-            client,
-            model_config.model.clone(),
-            Some(INSTRUCTIONS.to_owned()),
-            toolbox,
-            Arc::clone(&store),
+    async fn open(paths: &ConfigPaths) -> Result<Self> {
+        let config = AppConfig::load(paths).context("读取应用配置失败")?;
+        let registry = ProviderRegistry::from_file(paths.providers_file(&config))
+            .context("读取供应商配置失败")?;
+        let model_override = env::var("MYRROR_TARGET").ok();
+        let model_id = registry
+            .target_id(model_override.as_deref())
+            .context("解析当前模型目标失败")?;
+        let db_path = paths.database_file(&config).to_string_lossy().into_owned();
+        let store = Arc::new(
+            Store::open_with_config(&db_path, &config.database, &config.query)
+                .await
+                .context("打开会话数据库失败")?,
         );
+        let agent = build_agent(&config, paths, &registry, &model_id, Arc::clone(&store))?;
 
         let stored = store
             .load_conversation_events(CONVERSATION_ID)
             .await
-            .map_err(|err| err.to_string())?;
+            .context("读取对话历史失败")?;
         let events = stored
             .iter()
             .map(|json| serde_json::from_str::<Event>(json))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|err| err.to_string())?;
+            .context("解析对话历史失败")?;
 
         let restored = store
             .load_pending_execution(CONVERSATION_ID)
             .await
-            .map_err(|err| err.to_string())?
+            .context("读取待确认执行失败")?
             .and_then(|(_, payload)| serde_json::from_str::<PendingExecution>(&payload).ok())
             .filter(|context| !context.pending_tool_calls.is_empty());
 
@@ -139,6 +166,23 @@ impl Session {
             model_id,
             db_path,
         })
+    }
+
+    pub(crate) fn ensure_configurable(&self) -> Result<()> {
+        if self.pending.is_some() {
+            bail!("请先处理待确认工具，再保存模型设置。");
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn store(&self) -> Arc<Store> {
+        Arc::clone(&self.store)
+    }
+
+    pub(crate) fn replace_agent(&mut self, agent: Agent, model_id: String) {
+        self.agent = agent;
+        self.model_id = model_id;
     }
 
     pub fn status(&self) -> AppStatus {
@@ -159,26 +203,20 @@ impl Session {
         message_views(&self.conversation.events, self.pending.as_ref())
     }
 
-    pub async fn send(&mut self, input: &str) -> Result<ChatOutcome, String> {
+    pub async fn send(&mut self, input: &str) -> Result<ChatOutcome> {
         if self.pending.is_some() {
-            return Err("confirm pending tool calls before sending a new message".to_owned());
+            bail!("confirm pending tool calls before sending a new message");
         }
         let outcome = self
             .agent
             .run_turn(&mut self.conversation, input)
             .await
-            .map_err(|err| err.to_string())?;
+            .context("执行对话失败")?;
         Ok(self.settle(outcome))
     }
 
-    pub async fn confirm(
-        &mut self,
-        decisions: Vec<ToolConfirmation>,
-    ) -> Result<ChatOutcome, String> {
-        let pending = self
-            .pending
-            .take()
-            .ok_or_else(|| "no pending confirmation".to_owned())?;
+    pub async fn confirm(&mut self, decisions: Vec<ToolConfirmation>) -> Result<ChatOutcome> {
+        let pending = self.pending.take().context("no pending confirmation")?;
         let execution_id = pending.execution_id.clone();
 
         // 先把记录从 pending 领取为 running：中途退出后重启不会重放已批准的写入。
@@ -187,11 +225,11 @@ impl Session {
             Ok(claimed) => claimed,
             Err(err) => {
                 self.pending = Some(pending);
-                return Err(err.to_string());
+                return Err(err).context("领取待确认执行失败");
             }
         };
         if !claimed {
-            return Err("execution is no longer pending; please start a new message".to_owned());
+            bail!("execution is no longer pending; please start a new message");
         }
 
         let outcome = match self
@@ -203,11 +241,12 @@ impl Session {
             Err(err) => {
                 // 批准的工具可能已经写入数据；终止该执行，不能让重试再跑一遍。
                 let cleanup = self.store.delete_execution(&execution_id).await;
+                let err = anyhow::Error::new(err);
                 return Err(match cleanup {
-                    Ok(()) => format!("{err}; execution terminated, please start a new message"),
-                    Err(cleanup_err) => {
-                        format!("{err}; failed to clean up execution: {cleanup_err}")
-                    }
+                    Ok(()) => err.context("执行已终止，请重新发起对话。"),
+                    Err(cleanup_err) => err
+                        .context(cleanup_err)
+                        .context("执行失败，清理执行状态也失败，请重新加载。"),
                 });
             }
         };
@@ -244,6 +283,21 @@ impl Session {
             }
         }
     }
+}
+
+pub(crate) fn build_agent(
+    config: &AppConfig,
+    paths: &ConfigPaths,
+    registry: &ProviderRegistry,
+    model_id: &str,
+    store: Arc<Store>,
+) -> Result<Agent> {
+    let client = build_client(registry, model_id).context("构建模型客户端失败")?;
+    let instructions = config.instructions(paths).context("读取 Agent 指令失败")?;
+    let toolbox = into_toolbox(builtin_tools(Arc::clone(&store))).context("注册 Agent 工具失败")?;
+
+    Ok(Agent::new(client, model_id, instructions, toolbox, store)
+        .with_runtime_config(&config.agent))
 }
 
 fn to_confirmations(pending: &PendingExecution) -> Vec<PendingConfirmation> {
@@ -328,5 +382,176 @@ mod tests {
         assert_eq!(views[1].role, "user");
         assert_eq!(views[1].content, "触发审批的问题");
         assert_eq!(views[2].role, "assistant");
+    }
+
+    async fn configurable_session() -> Session {
+        configurable_session_with_store(Arc::new(Store::in_memory().await.unwrap())).await
+    }
+
+    async fn configurable_session_with_store(store: Arc<Store>) -> Session {
+        let registry = ProviderRegistry::from_json(r#"{"providers":{"p":{"id":"p","name":"Test","providerType":"custom","baseUrl":"https://example.test/v1","apiKey":"test-key","models":[{"id":"test","model":"test"},{"id":"other","model":"other"}]}}}"#).unwrap();
+        let config = AppConfig::default();
+        let paths =
+            ConfigPaths::at(std::env::temp_dir().join("myrror-session-test-app.json")).unwrap();
+        let agent = build_agent(
+            &config,
+            &paths,
+            &registry,
+            "model:p:test",
+            Arc::clone(&store),
+        )
+        .unwrap();
+
+        Session {
+            agent,
+            conversation: Conversation::new(),
+            pending: None,
+            store,
+            model_id: "model:p:test".into(),
+            db_path: "memory".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_build_failure_keeps_the_domain_error() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let paths = ConfigPaths::at(std::env::temp_dir().join("unused-myrror-error.json")).unwrap();
+        let error = build_agent(
+            &AppConfig::default(),
+            &paths,
+            &ProviderRegistry::default(),
+            "missing",
+            store,
+        )
+        .err()
+        .unwrap();
+
+        assert_eq!(error.to_string(), "构建模型客户端失败");
+        assert!(error.downcast_ref::<myrror_agent::AgentError>().is_some());
+    }
+
+    #[tokio::test]
+    async fn shutdown_does_not_initialize_an_unused_session() {
+        let state = AppState::new(
+            ConfigPaths::at(std::env::temp_dir().join("unused-myrror-shutdown.json")).unwrap(),
+        );
+
+        state.finish_shutdown().await;
+
+        assert!(state.session.get().is_none());
+        assert!(state.shutdown.is_finished());
+        assert!(state.shutdown.operation().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn shutdown_releases_store_and_preserves_pending_execution() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "myrror-shutdown-{}-{stamp}.sqlite",
+            std::process::id()
+        ));
+        let store = Arc::new(Store::open(&path).await.unwrap());
+        store.ensure_conversation(CONVERSATION_ID).await.unwrap();
+        store
+            .save_execution("pending-shutdown", CONVERSATION_ID, "pending", r"{}")
+            .await
+            .unwrap();
+        let session = configurable_session_with_store(Arc::clone(&store)).await;
+        let state = AppState::new(
+            ConfigPaths::at(std::env::temp_dir().join("unused-myrror-shutdown.json")).unwrap(),
+        );
+        assert!(state.session.set(Mutex::new(session)).is_ok());
+
+        state.finish_shutdown().await;
+        state.finish_shutdown().await;
+
+        assert!(store.query_database(r"select 1", &[]).await.is_err());
+        assert!(store.load_pending_execution(CONVERSATION_ID).await.is_err());
+        let reopened = Store::open(&path).await.unwrap();
+        let pending = reopened
+            .load_pending_execution(CONVERSATION_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending, ("pending-shutdown".into(), "{}".into()));
+        reopened.close().await;
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "故意持有会话锁，验证并发保存会被拒绝"
+    )]
+    async fn settings_reject_busy_and_pending_sessions() {
+        let state = AppState::new(
+            ConfigPaths::at(std::env::temp_dir().join("unused-myrror-settings.json")).unwrap(),
+        );
+        assert!(
+            state
+                .session
+                .set(Mutex::new(configurable_session().await))
+                .is_ok()
+        );
+        let mut session = state.session.get().unwrap().lock().await;
+
+        let input = crate::settings::SaveProviderSettings {
+            providers: Vec::new(),
+            routes: Default::default(),
+            current_target: None,
+            revision: String::new(),
+        };
+        let error = state.save_provider_settings(input).await.err().unwrap();
+
+        assert!(error.to_string().contains("对话正在运行"));
+
+        session.pending = Some(PendingExecution::new());
+
+        assert!(session.ensure_configurable().is_err());
+
+        drop(session);
+
+        let input = crate::settings::SaveProviderSettings {
+            providers: Vec::new(),
+            routes: Default::default(),
+            current_target: None,
+            revision: String::new(),
+        };
+        let error = state.save_provider_settings(input).await.err().unwrap();
+
+        assert!(error.to_string().contains("待确认"));
+    }
+
+    #[tokio::test]
+    async fn replacing_agent_keeps_conversation_history() {
+        let mut session = configurable_session().await;
+        session.conversation.add_event(Event::new(
+            "past",
+            "user",
+            vec![message("user", "keep this conversation")],
+        ));
+        let before = session.conversation.id.clone();
+        let registry = ProviderRegistry::from_json(
+            r#"{"providers":{"p":{"id":"p","name":"Test","providerType":"custom","baseUrl":"https://example.test/v1","apiKey":"test-key","models":[{"id":"other","model":"other"}]}}}"#,
+        )
+        .unwrap();
+        let paths = ConfigPaths::at(std::env::temp_dir().join("unused-myrror-app.json")).unwrap();
+        let agent = build_agent(
+            &AppConfig::default(),
+            &paths,
+            &registry,
+            "model:p:other",
+            session.store(),
+        )
+        .unwrap();
+
+        session.replace_agent(agent, "model:p:other".into());
+
+        assert_eq!(session.conversation.id, before);
+        assert_eq!(session.history()[0].content, "keep this conversation");
+        assert_eq!(session.status().model_id, "model:p:other");
     }
 }

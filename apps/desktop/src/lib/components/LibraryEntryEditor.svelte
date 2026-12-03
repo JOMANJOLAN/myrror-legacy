@@ -1,6 +1,14 @@
 <script lang="ts">
-  import { ArrowLeft, Plus, Quote } from "@lucide/svelte";
-  import { Button } from "$lib/components/ui/button";
+  import { autoHeight } from "$lib/actions/auto-height";
+  import {
+    ArrowLeft,
+    Plus,
+    Quote,
+    FolderCheck,
+    Trash2,
+    X,
+  } from "@lucide/svelte";
+  import IconButton from "./IconButton.svelte";
   import * as Dialog from "$lib/components/ui/dialog";
   import type { LibraryEntryKind } from "$lib/types";
 
@@ -76,34 +84,6 @@
 
   form = blankForm();
 
-  function autoHeight(node: HTMLTextAreaElement) {
-    let lastWidth = 0;
-    const resize = () => {
-      node.style.height = "auto";
-      const height = node.scrollHeight;
-      node.style.height = `${Math.min(height, 180)}px`;
-      node.style.overflowY = height > 180 ? "auto" : "hidden";
-    };
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width ?? 0;
-      if (Math.abs(width - lastWidth) < 1) return;
-      lastWidth = width;
-      resize();
-    });
-
-    resize();
-    node.addEventListener("input", resize);
-    window.addEventListener("resize", resize);
-    observer.observe(node.parentElement ?? node);
-
-    return {
-      destroy() {
-        node.removeEventListener("input", resize);
-        window.removeEventListener("resize", resize);
-        observer.disconnect();
-      },
-    };
-  }
 
   let title = $derived(
     kind === "notes" && recordType === "manual"
@@ -211,9 +191,9 @@
   <header
     class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-7 py-4"
   >
-    <Button variant="ghost" size="sm" class="gap-1.5 px-2" onclick={onBack}>
-      <ArrowLeft size={16} strokeWidth={1.6} />返回
-    </Button>
+    <IconButton label="返回对话" onclick={onBack}>
+      <ArrowLeft size={18} />
+    </IconButton>
     <span
       class="hidden h-6 w-px shrink-0 bg-border min-[720px]:block"
       aria-hidden="true"
@@ -280,7 +260,7 @@
                 rows={2}
                 placeholder={field.placeholder ?? ""}
                 class="entry-field-control entry-field-control--multiline"
-                use:autoHeight></textarea>
+                use:autoHeight={form[field.key]}></textarea>
             {:else}
               <input
                 id={`entry-${field.key}`}
@@ -309,9 +289,9 @@
             />
             <p class="text-xs text-muted-foreground">暂未添加引用</p>
           </div>
-          <Button size="sm" variant="outline" class="mt-3">
-            <Plus size={14} strokeWidth={1.8} />添加引用
-          </Button>
+          <IconButton label="添加引用" variant="outline" class="mt-3">
+            <Plus size={16} />
+          </IconButton>
         </div>
       {/if}
     </div>
@@ -320,8 +300,16 @@
   <footer
     class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-7 py-4"
   >
-    <Button variant="outline" onclick={() => (discardOpen = true)}>丢弃</Button>
-    <Button>保存</Button>
+    <IconButton
+      label="丢弃编辑"
+      variant="outline"
+      onclick={() => (discardOpen = true)}
+    >
+      <Trash2 size={18} />
+    </IconButton>
+    <IconButton label="保存" variant="default">
+      <FolderCheck size={18} />
+    </IconButton>
   </footer>
 </div>
 
@@ -332,21 +320,24 @@
       <Dialog.Description>当前填写的内容将不会保留。</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
-      <Button
+      <IconButton
+        label="取消丢弃，继续编辑"
         id="discard-cancel"
         variant="outline"
         onclick={() => (discardOpen = false)}
       >
-        取消
-      </Button>
-      <Button
+        <X size={18} />
+      </IconButton>
+      <IconButton
+        label="确定丢弃"
+        variant="default"
         onclick={() => {
           discardOpen = false;
           onBack();
         }}
       >
-        确定丢弃
-      </Button>
+        <Trash2 size={18} />
+      </IconButton>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

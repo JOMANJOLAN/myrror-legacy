@@ -1,11 +1,31 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AppStatus, ChatMessage, ChatOutcome, PendingConfirmation } from "$lib/types";
+import type {
+  AppStatus,
+  ChatMessage,
+  ChatOutcome,
+  PendingConfirmation,
+  ProviderSettingsData,
+  ProviderSettingsInput,
+  GeneralSettingsData,
+} from "$lib/types";
 
 export function isDesktop(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 export const desktop = {
+  generalSettings() {
+    return invoke<GeneralSettingsData>("general_settings");
+  },
+  saveGeneralSettings(input: GeneralSettingsData) {
+    return invoke<GeneralSettingsData>("save_general_settings", { input });
+  },
+  providerSettings() {
+    return invoke<ProviderSettingsData>("provider_settings");
+  },
+  saveProviderSettings(input: ProviderSettingsInput) {
+    return invoke<ProviderSettingsData>("save_provider_settings", { input });
+  },
   async snapshot() {
     // Keep the displayed history and pending state together.
     const [status, messages, pending] = await Promise.all([

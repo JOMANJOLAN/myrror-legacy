@@ -10,9 +10,11 @@
 //! `import` 只负责从源数据库提取，写入统一走这里的 [`Store`]。
 
 pub mod chat_import;
+pub mod config;
 pub mod error;
 pub mod messages;
 pub mod model;
+pub mod query;
 pub mod records;
 pub mod store;
 

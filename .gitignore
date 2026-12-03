@@ -42,3 +42,8 @@ Desktop.ini
 
 # 临时的项目灵感和想法（仅作开发时记录）
 TMP.md
+
+# Local application preferences
+/config/app.json
+
+/config/providers.json

@@ -1,22 +1,39 @@
-//! 按模型 id 选择客户端。
-
-use super::config::{ModelRegistry, Protocol};
+//! 按供应商/模型目标或命名路由构建客户端。
+use super::{ProviderRegistry, RoutedModel};
 use crate::{
-    error::AgentError,
+    AgentError,
     llm::{ChatCompletionClient, ChatModel},
 };
 use std::sync::Arc;
 
-/// 根据注册表构建模型客户端。
 pub fn build_client(
-    registry: &ModelRegistry,
-    model_id: &str,
+    registry: &ProviderRegistry,
+    target: &str,
 ) -> Result<Arc<dyn ChatModel>, AgentError> {
-    let config = registry
-        .get(model_id)
-        .ok_or_else(|| AgentError::Config(format!("model config not found: {model_id}")))?;
-
-    match config.protocol {
-        Protocol::ChatCompletions => Ok(Arc::new(ChatCompletionClient::new(config)?)),
+    registry.validate()?;
+    if let Some(route) = target
+        .strip_prefix("route:")
+        .and_then(|id| registry.routes.get(id))
+    {
+        let endpoints = route
+            .targets
+            .iter()
+            .take(if route.failover {
+                route.targets.len()
+            } else {
+                1
+            })
+            .map(|target| direct_client(registry, target).map(|client| (target.clone(), client)))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok(Arc::new(RoutedModel::new(route.clone(), endpoints)));
     }
+    direct_client(registry, target)
+}
+
+fn direct_client(
+    registry: &ProviderRegistry,
+    target: &str,
+) -> Result<Arc<dyn ChatModel>, AgentError> {
+    let (provider, model) = registry.resolve_model(target)?;
+    Ok(Arc::new(ChatCompletionClient::new(provider, model)?))
 }

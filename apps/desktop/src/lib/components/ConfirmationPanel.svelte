@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button } from "$lib/components/ui/button";
+  import IconButton from "./IconButton.svelte";
+  import { Check, X } from "@lucide/svelte";
   import type { PendingConfirmation } from "$lib/types";
 
   let {
@@ -38,17 +39,22 @@
   <div class="confirmation-actions">
     <span>确认后写入资料</span>
     <div class="flex items-center gap-2">
-      <Button
+      <IconButton
+        label={pending.length > 1 ? "全部拒绝" : "暂不保存"}
         variant="outline"
-        size="sm"
         onclick={() => onDecide(false)}
         disabled={busy}
       >
-        {pending.length > 1 ? "全部拒绝" : "暂不保存"}
-      </Button>
-      <Button size="sm" onclick={() => onDecide(true)} disabled={busy}>
-        {pending.length > 1 ? "全部批准" : "确认保存"}
-      </Button>
+        <X size={18} />
+      </IconButton>
+      <IconButton
+        label={pending.length > 1 ? "全部批准" : "确认保存"}
+        variant="default"
+        onclick={() => onDecide(true)}
+        disabled={busy}
+      >
+        <Check size={18} />
+      </IconButton>
     </div>
   </div>
 </section>

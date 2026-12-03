@@ -1,36 +1,74 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
-  import { Database, PanelLeft, Settings2 } from "@lucide/svelte";
+  import { onMount, type Snippet } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { isDesktop } from "$lib/api/desktop";
+  import { UI, readUiPreferences, saveUiPreferences } from "$lib/config/ui";
+  import { Database, PanelLeft } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import Sidebar from "./Sidebar.svelte";
+  import WindowControls from "./WindowControls.svelte";
 
   let {
     children,
     onSettings,
     onOpenEntry,
     onNavigateChat,
-    model,
-    busy,
   }: {
     children: Snippet;
     onSettings: () => void;
     onOpenEntry: (id: string) => void;
     onNavigateChat: () => void;
-    model?: string;
-    busy: boolean;
   } = $props();
 
+  let shuttingDown = $state(false);
   let collapsed = $state(false);
-  let sidebarWidth = $state(248);
+  let sidebarWidth = $state<number>(UI.sidebar.defaultWidth);
   let resizing = $state(false);
   let shell: HTMLDivElement | undefined = $state();
 
+  let preferencesReady = $state(false);
+
+  onMount(() => {
+    const preferences = readUiPreferences();
+    collapsed = preferences.collapsed;
+    setWidth(preferences.sidebarWidth);
+    preferencesReady = true;
+  });
+
+  onMount(() => {
+    if (!isDesktop()) return;
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen("app-shutdown", () => (shuttingDown = true))
+      .then((stop) => {
+        if (disposed) stop();
+        else unlisten = stop;
+      })
+      .catch((error) => console.error("Failed to listen for shutdown", error));
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  });
+
+  $effect(() => {
+    if (preferencesReady) saveUiPreferences({ sidebarWidth, collapsed });
+  });
+
   function maximumWidth() {
-    return Math.max(200, Math.floor((shell?.clientWidth ?? 800) / 2));
+    return Math.max(
+      UI.sidebar.minWidth,
+      Math.floor((shell?.clientWidth ?? 800) * UI.sidebar.maxRatio),
+    );
   }
 
   function setWidth(width: number) {
-    sidebarWidth = Math.max(200, Math.min(maximumWidth(), width));
+    sidebarWidth = Math.max(
+      UI.sidebar.minWidth,
+      Math.min(maximumWidth(), width),
+    );
   }
 
   function startResize(event: PointerEvent) {
@@ -48,7 +86,12 @@
   function resizeKey(event: KeyboardEvent) {
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
-      setWidth(sidebarWidth + (event.key === "ArrowLeft" ? -16 : 16));
+      setWidth(
+        sidebarWidth +
+          (event.key === "ArrowLeft"
+            ? -UI.sidebar.keyboardStep
+            : UI.sidebar.keyboardStep),
+      );
     }
   }
 </script>
@@ -57,10 +100,14 @@
 
 <div
   class="app-shell"
+  inert={shuttingDown}
   class:sidebar-collapsed={collapsed}
   class:resizing
   bind:this={shell}
   style:--sidebar-width={`${sidebarWidth}px`}
+  style:--sidebar-collapsed-width={`${UI.sidebar.collapsedWidth}px`}
+  style:--editor-max-height={`${UI.editor.maxHeight}px`}
+  style:--editor-min-height={`${UI.editor.minHeight}px`}
 >
   <aside
     id="desktop-library"
@@ -69,7 +116,7 @@
     aria-label="资料导航"
   >
     <div class="sidebar-expanded" hidden={collapsed} inert={collapsed}>
-      <Sidebar {onOpenEntry} {onNavigateChat} />
+      <Sidebar {onOpenEntry} {onNavigateChat} {onSettings} />
     </div>
     {#if collapsed}
       <div class="sidebar-rail" aria-hidden="true">
@@ -86,7 +133,7 @@
         tabindex="0"
         aria-label="调整侧栏宽度"
         aria-orientation="vertical"
-        aria-valuemin={200}
+        aria-valuemin={UI.sidebar.minWidth}
         aria-valuemax={maximumWidth()}
         aria-valuenow={sidebarWidth}
         onpointerdown={startResize}
@@ -99,7 +146,7 @@
     {/if}
   </aside>
   <div class="main-pane">
-    <header class="app-header">
+    <header class="app-header" data-tauri-drag-region>
       <div class="header-left">
         <Button
           class="desktop-toggle icon-button"
@@ -115,23 +162,17 @@
         </Button>
       </div>
       <div class="header-right">
-        {#if model}
-          <span class="model-indicator">
-            <span class="status-dot" class:working={busy}></span>{model}
-          </span>
-        {/if}
-        <Button
-          size="icon"
-          variant="ghost"
-          class="icon-button"
-          onclick={onSettings}
-          aria-label="连接与诊断"
-          title="连接与诊断"
-        >
-          <Settings2 size={17} strokeWidth={1.6} />
-        </Button>
+        <WindowControls />
       </div>
     </header>
     <main class="main-content">{@render children()}</main>
   </div>
 </div>
+
+{#if shuttingDown}
+  <div class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/95 text-foreground" role="status" aria-live="polite">
+    <span class="loading-spinner" aria-hidden="true"></span>
+    <strong>正在退出…</strong>
+    <p class="text-sm text-muted-foreground">等待当前操作完成并关闭数据库。</p>
+  </div>
+{/if}

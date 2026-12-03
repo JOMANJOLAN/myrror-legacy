@@ -18,11 +18,12 @@ myrror-store = { package = "store", path = "crates/store" }
 myrror-utils = { package = "utils", path = "crates/utils" }
 
 # External
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 async-openai = { version = "0.42.2", features = [
     "byot",
     "chat-completion",
     "embedding",
+    "middleware",
 ] }
 async-stream = "0.3.6"
 async-trait = "0.1.92"
@@ -54,6 +55,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
     "migrate",
     "macros",
 ] }
+sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 syn = "3.0.10"
 tauri = "2"
 tauri-build = "2"
@@ -61,8 +63,9 @@ tauri-plugin-opener = "2"
 thiserror = "2.0"
 tiktoken-rs = "0.12.1"
 tokio = { version = "1.53.3", features = ["full"] }
+tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.2", features = ["v4"] }
 zip = "9.6.1"
 zstd = "0.14.5"

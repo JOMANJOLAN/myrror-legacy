@@ -14,6 +14,7 @@ use crate::{
         conversation::Conversation,
         event::{ContentItem, Event, ToolCall, ToolResultStatus},
     },
+    config::AgentConfig,
     error::AgentError,
     llm::{ChatMessage, ChatModel, ChatRequest, ChatResponse, Role},
     tools::{Tool, ToolBox},
@@ -59,6 +60,7 @@ pub struct Agent {
     store: Arc<Store>,
 
     max_steps: u32,
+    max_output_tokens: Option<u32>,
     streaming: bool,
 
     before_tool_callbacks: Vec<Arc<dyn BeforeToolCallback>>,
@@ -87,7 +89,8 @@ impl Agent {
             toolbox: Arc::new(toolbox),
             store,
 
-            max_steps: 10,
+            max_steps: AgentConfig::default().max_steps,
+            max_output_tokens: None,
             streaming,
 
             before_tool_callbacks: Vec::new(),
@@ -96,6 +99,14 @@ impl Agent {
             before_llm_callbacks: Vec::new(),
             after_llm_callbacks: Vec::new(),
         }
+    }
+
+    /// 应用入口加载的运行配置；历史与工具箱保持不变。
+    pub fn with_runtime_config(mut self, config: &AgentConfig) -> Self {
+        self.max_steps = config.max_steps;
+        self.max_output_tokens = config.max_output_tokens;
+
+        self
     }
 
     /// 覆盖是否使用流式（默认跟随模型的 `supports_streaming`）。
@@ -263,7 +274,7 @@ impl Agent {
                 model: self.model.clone(),
                 messages,
                 tools,
-                max_tokens: None,
+                max_tokens: self.max_output_tokens,
             };
 
             for callback in &self.before_llm_callbacks {
@@ -864,6 +875,40 @@ mod tests {
                 .unwrap()
                 .push(response.content.clone().unwrap_or_default());
         }
+    }
+
+    struct RequestLimits;
+
+    #[async_trait::async_trait]
+    impl BeforeLlmCallback for RequestLimits {
+        async fn call(&self, _context: &ExecutionContext, request: &mut ChatRequest) {
+            assert_eq!(request.max_tokens, Some(77));
+        }
+    }
+
+    #[tokio::test]
+    async fn runtime_config_controls_output_tokens_and_step_budget() {
+        let toolbox = into_toolbox(vec![Box::new(EchoTool { confirm: false })]).unwrap();
+        let (agent, _store, mut conversation) = setup(
+            vec![tool_call_response(), chat_response("should not be reached")],
+            toolbox,
+        )
+        .await;
+        let config = crate::config::AgentConfig {
+            max_steps: 1,
+            max_output_tokens: Some(77),
+            ..Default::default()
+        };
+        let agent = agent
+            .with_runtime_config(&config)
+            .with_before_llm_callback(Arc::new(RequestLimits));
+        let error = agent
+            .run_turn(&mut conversation, "ping")
+            .await
+            .err()
+            .unwrap();
+
+        assert!(error.to_string().contains("max steps exceeded: 1"));
     }
 
     #[tokio::test]
