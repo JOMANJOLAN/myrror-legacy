@@ -2,14 +2,11 @@
 
 use crate::StoreError;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 
-/// 数据库存储配置。path 由应用层解析，显式传给 Store。
+/// 数据库连接运行参数；文件路径由应用入口通过环境变量提供。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StoreConfig {
-    pub path: Option<PathBuf>,
-
     pub write_pool: WritePoolConfig,
 
     pub query_pool: QueryPoolConfig,
@@ -20,7 +17,6 @@ pub struct StoreConfig {
 impl Default for StoreConfig {
     fn default() -> Self {
         Self {
-            path: None,
             write_pool: WritePoolConfig::default(),
             query_pool: QueryPoolConfig::default(),
             journal_mode: JournalMode::Wal,

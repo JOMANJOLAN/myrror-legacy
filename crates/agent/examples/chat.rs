@@ -4,8 +4,8 @@
 //! cargo run -p agent --example chat -- [model-id]
 //! ```
 //!
-//! - 读取 `config/providers.json`（格式见 `config/providers.json.example`）；
-//! - 打开 `myrror.db`（可用 `MYRROR_DB` 覆盖）；
+//! - 从环境变量读取文件路径，开发构建自动加载 .env；
+//! - 从 MYRROR_HOME 主目录读取供应商配置与数据库；
 //! - 注册内置工具，跑 `run_turn` / `resume`；
 //! - 只打印回答和工具确认，不做流式输出。
 //!
@@ -14,7 +14,7 @@
 use agent::{
     Agent, AgentOutcome, Conversation, Event, PendingToolCall, ToolConfirmation,
     agent::ToolCall,
-    config::{AppConfig, ConfigPaths, init_logging},
+    config::{AppConfig, ConfigPaths, init_logging, load_environment},
     llm_router::{ProviderRegistry, build_client},
     tools::{builtin_tools, into_toolbox},
 };
@@ -26,14 +26,19 @@ use std::{
     sync::Arc,
 };
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let paths =
-        ConfigPaths::discover(None).context("failed to locate application configuration")?;
+fn main() -> Result<()> {
+    load_environment().context("failed to load development environment")?;
+    tokio::runtime::Runtime::new()
+        .context("failed to create runtime")?
+        .block_on(run())
+}
+
+async fn run() -> Result<()> {
+    let paths = ConfigPaths::from_env().context("failed to locate application configuration")?;
     let config = AppConfig::load(&paths).context("failed to load application configuration")?;
     init_logging(&config.logging).context("failed to initialize logging")?;
 
-    let registry = ProviderRegistry::from_file(paths.providers_file(&config))
+    let registry = ProviderRegistry::from_file(&paths.providers_file)
         .context("failed to load provider configuration")?;
     let override_model = env::args()
         .nth(1)
@@ -42,7 +47,7 @@ async fn main() -> Result<()> {
         .target_id(override_model.as_deref())
         .context("failed to resolve model target")?;
     let client = build_client(&registry, &model_id).context("failed to build model client")?;
-    let db_path = paths.database_file(&config).to_string_lossy().into_owned();
+    let db_path = paths.database_file.to_string_lossy().into_owned();
     let store = Arc::new(
         Store::open_with_config(&db_path, &config.database, &config.query)
             .await

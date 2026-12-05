@@ -1,6 +1,7 @@
 //! 执行前后的回调钩子。
 //!
-//! 工具调用前后、模型请求前后都可以挂回调；上下文压缩、审批、日志都可以放在这里。
+//! 工具钩子用于检查调用或替换结果，模型钩子用于调整请求或观察响应。
+//! 模型钩子接收中性 ChatRequest / ChatResponse，不依赖 Chat Completions 等具体协议。
 
 use crate::{
     agent::{ExecutionContext, ToolResultStatus},

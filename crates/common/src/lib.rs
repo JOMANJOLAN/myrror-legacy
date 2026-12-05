@@ -1,22 +1,12 @@
-//! Myrror 共享数据模型。
+//! Myrror 共享数据模型：用户记录、分平台聊天导入数据和分平台消息键及观察、行动、人物事实。
 //!
-//! 本 crate 存放 Myrror 各层共用的数据模型。目前只有输入层 [`input`]，即从 QQ、微信
-//! 聊天记录以及日记、笔记、线下经历等一手材料导入的数据结构；分析层（观察、行动、
-//! 修订记录）等模型将在后续加入并保持同样的分层方式。
-//!
-//! # 约定
-//!
-//! - 模型统一派生 `Serialize`、`Deserialize`、`Clone`、`Debug`、`PartialEq`。聊天记录等
-//!   导入模型不加 `JsonSchema`——它们是模型读取的数据；只有由表单录入的
-//!   [`DiaryEntry`]、[`Note`]、[`ManualEntry`] 派生 `JsonSchema`，调用方可用
-//!   `schemars::schema_for!` 直接生成表单 schema；
-//! - 时间戳统一为 `i64` unix 秒。
+//! 聊天输入不派生 JsonSchema；表单录入的 DiaryEntry、Note、ManualEntry 提供 schema。
+//! 消息与其他业务记录的时间均使用 Unix 秒；未知消息时间保留为空。
 
+pub mod chat;
 pub mod input;
-pub mod message_ref;
+pub mod records;
 
-pub use input::{
-    DiaryEntry, ManualEntry, Note, QqChatInfo, QqChatType, QqMention, QqMessage, QqMessageContent,
-    QqMessageElement, QqMessageResource, QqSender, WeChatMessage,
-};
-pub use message_ref::MessageRef;
+pub use input::{DiaryEntry, ManualEntry, Note};
+
+// common 仅定义稳定数据契约；第三方工具解析属于 import，SQL 行映射与持久化属于 store。

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import { Dialog } from "bits-ui";
   import { X } from "@lucide/svelte";
   import type { ComponentProps } from "svelte";
@@ -22,7 +23,7 @@
     {@render children?.()}
     <Dialog.Close
       class="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:bg-accent"
-      aria-label="关闭"
+      aria-label={t("dialog_content.close")}
     >
       <X size={16} aria-hidden="true" />
     </Dialog.Close>

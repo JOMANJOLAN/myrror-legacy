@@ -1,6 +1,7 @@
 //! 常规运行设置；Store 与日志改动保存后提示重启。
 
 use crate::{
+    error::CommandErrorCode,
     session::{AppState, build_agent},
     settings::{ensure_no_saved_pending, read_registry, revision},
 };
@@ -56,7 +57,7 @@ impl AppState {
             write_connections: config.database.write_pool.max_connections,
             acquire_timeout_ms: config.database.query_pool.acquire_timeout_ms,
             busy_timeout_ms: config.database.query_pool.busy_timeout_ms,
-            revision: revision(&self.paths.app_file, &self.paths.providers_file(&config))?,
+            revision: revision(&self.paths.app_file, &self.paths.providers_file)?,
             restart_required: self.restart_required.load(Ordering::Relaxed),
         })
     }
@@ -71,7 +72,7 @@ impl AppState {
             Some(session) => Some(
                 session
                     .try_lock()
-                    .map_err(|_| anyhow::anyhow!("对话正在运行，请结束后再保存设置。"))?,
+                    .map_err(|_| anyhow::Error::new(CommandErrorCode::Busy))?,
             ),
             None => None,
         };
@@ -79,9 +80,9 @@ impl AppState {
             session.ensure_configurable()?;
         }
         let mut config = AppConfig::load(&self.paths).context("读取应用配置失败")?;
-        let providers_path = self.paths.providers_file(&config);
+        let providers_path = self.paths.providers_file.clone();
         if input.revision != revision(&self.paths.app_file, &providers_path)? {
-            bail!("配置已被其他操作修改，请重新加载后再保存。");
+            bail!(CommandErrorCode::ConfigurationChanged);
         }
         if session.is_none() {
             ensure_no_saved_pending(&self.paths, &config).await?;
@@ -126,16 +127,13 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use myrror_agent::config::ConfigPaths;
 
     #[tokio::test]
     async fn general_save_keeps_paths_validates_and_rejects_stale_revisions() {
         let root = std::env::temp_dir().join(format!("myrror-general-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
-        let paths = ConfigPaths::at(root.join("app.json")).unwrap();
-        let mut config = AppConfig::default();
-        config.database.path = Some(root.join("data.db"));
-        config.agent.providers_file = "providers.json".into();
+        let paths = crate::test_paths(root.join("app.json"));
+        let config = AppConfig::default();
         write_json(&paths.app_file, &config).unwrap();
         let state = AppState::new(paths.clone());
         let mut invalid = state.general_settings().await.unwrap();
@@ -148,9 +146,9 @@ mod tests {
         let saved = state.save_general_settings(edit).await.unwrap();
         assert!(saved.restart_required);
         assert_eq!(saved.max_steps, 19);
-        let config = AppConfig::load(&paths).unwrap();
-        assert_eq!(config.database.path, Some(root.join("data.db")));
-        assert_eq!(config.agent.providers_file.to_str(), Some("providers.json"));
+        assert_eq!(AppConfig::load(&paths).unwrap().agent.max_steps, 19);
+        assert_eq!(state.paths.database_file, paths.database_file);
+        assert_eq!(state.paths.providers_file, paths.providers_file);
         let mut stale = saved;
         stale.revision = old_revision;
         assert!(state.save_general_settings(stale).await.is_err());

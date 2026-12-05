@@ -8,17 +8,36 @@
       "apiKeyEnv": "DEEPSEEK_API_KEY",
       "protocol": "chat_completions",
       "models": [
-        { "id": "flash", "model": "deepseek-flash", "stream": false }
+        {
+          "id": "flash",
+          "model": "deepseek-flash",
+          "stream": false,
+          "extraBody": {
+            "ChatCompletionClient::complete": {
+              "thinking": {
+                "type": "disabled"
+              }
+            },
+            "ChatCompletionClient::stream": {
+              "thinking": {
+                "type": "disabled"
+              }
+            }
+          }
+        }
       ],
       "websiteUrl": "https://www.deepseek.com",
-      "notes": "填入你实际使用的模型名称；API Key 在供应商层配置。",
-      "sortIndex": 0
+      "notes": "使用 DEEPSEEK_API_KEY 环境变量；apiKey 也可填写本机密钥，但 apiKeyEnv 优先。extraBody 按实际操作名配置。",
+      "sortIndex": 0,
+      "apiKey": null
     }
   },
   "routes": {
     "daily": {
       "name": "日常复盘",
-      "targets": ["model:deepseek:flash"],
+      "targets": [
+        "model:deepseek:flash"
+      ],
       "failover": true,
       "requestTimeoutMs": 60000,
       "streamIdleTimeoutMs": 120000,

@@ -24,7 +24,7 @@
 
 providers.json 同时保存 providers、routes、currentTarget，字段采用 camelCase。供应商保存共享 URL、apiKey/apiKeyEnv、协议及模型列表；模型仅保存稳定 ID、实际模型名称、流式开关及额外请求参数。供应商名称和实际模型名称与稳定 ID 分离，编辑显示名称不改路由引用。
 
-目标使用 model:<供应商 ID>:<模型 ID> 或 route:<路由 ID>。路由成员只能是模型目标。新示例位于 config/providers.json.example。app.json 管理运行参数和 agent.providers_file，MYRROR_PROVIDERS 与 MYRROR_TARGET 可覆盖文件和当前目标；旧模型环境变量弃用。
+目标使用 model:<供应商 ID>:<模型 ID> 或 route:<路由 ID>。路由成员只能是模型目标。新示例位于 config/providers.json.example。app.json 管理运行参数；2026-12-04 起文件路径只来自环境变量，见 docs/configuration.md。MYRROR_TARGET 可覆盖当前目标；旧模型环境变量弃用。
 
 ## 设置与交互
 

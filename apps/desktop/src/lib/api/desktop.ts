@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppStatus,
+  UiSettings,
+  UiSettingsSaved,
   ChatMessage,
   ChatOutcome,
   PendingConfirmation,
@@ -14,6 +16,8 @@ export function isDesktop(): boolean {
 }
 
 export const desktop = {
+  uiSettings() { return invoke<UiSettings>("ui_settings"); },
+  saveUiSettings(input: UiSettings) { return invoke<UiSettingsSaved>("save_ui_settings", { input }); },
   generalSettings() {
     return invoke<GeneralSettingsData>("general_settings");
   },

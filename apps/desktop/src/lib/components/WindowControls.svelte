@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import { onMount } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { Minimize, Minimize2, Square, X } from "@lucide/svelte";
@@ -50,14 +51,14 @@
 </script>
 
 {#if isDesktop()}
-  <div class="flex items-center gap-0.5" aria-label="窗口控制">
+  <div class="flex items-center gap-0.5" aria-label={t("window_controls.window_controls")}>
     <Button
       size="icon"
       variant="ghost"
       class="size-8 rounded-none text-muted-foreground hover:bg-accent hover:text-accent-foreground"
       onclick={minimize}
-      aria-label="最小化"
-      title="最小化"
+      aria-label={t("window_controls.minimize")}
+      title={t("window_controls.minimize")}
     >
       <Minimize size={15} strokeWidth={1.6} />
     </Button>
@@ -66,8 +67,8 @@
       variant="ghost"
       class="size-8 rounded-none text-muted-foreground hover:bg-accent hover:text-accent-foreground"
       onclick={toggleMaximize}
-      aria-label={maximized ? "还原窗口" : "最大化"}
-      title={maximized ? "还原窗口" : "最大化"}
+      aria-label={maximized ? t("window_controls.restore_window") : t("window_controls.maximize")}
+      title={maximized ? t("window_controls.restore_window") : t("window_controls.maximize")}
     >
       {#if maximized}
         <Minimize2 size={15} strokeWidth={1.6} />
@@ -80,8 +81,8 @@
       variant="ghost"
       class="size-8 rounded-none text-muted-foreground hover:bg-[#c42b1c] hover:text-white"
       onclick={close}
-      aria-label="关闭"
-      title="关闭"
+      aria-label={t("dialog_content.close")}
+      title={t("dialog_content.close")}
     >
       <X size={16} strokeWidth={1.6} />
     </Button>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
+  import { settingsLayout } from "$lib/actions/settings-layout";
   import { Plus, Trash2, ArrowUp, ArrowDown, Route } from "@lucide/svelte";
   import IconButton from "../IconButton.svelte";
   import {
@@ -29,7 +31,7 @@
       ...routes,
       {
         id: crypto.randomUUID(),
-        name: `路由 ${routes.length + 1}`,
+        name: t("routes_panel.new_route", { number: routes.length + 1 }),
         targets: options[0] ? [options[0].key] : [],
         failover: true,
         requestTimeoutMs: 60000,
@@ -63,15 +65,16 @@
     adding = "";
   }
   function label(key: string) {
-    return options.find((item) => item.key === key)?.label ?? "已移除的模型";
+    return options.find((item) => item.key === key)?.label ?? t("routes_panel.removed_model");
   }
 </script>
 
-<div class="settings-split">
-  <aside class="settings-list">
+<div class="settings-split" use:settingsLayout>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (独立滚动区域需要键盘焦点，以支持方向键和翻页键) -->
+  <aside class="settings-list" aria-label={t("routes_panel.route_list")} tabindex="0">
     <div class="settings-list-heading">
-      <span>命名路由</span><IconButton
-        label="新增路由"
+      <span>{t("routes_panel.named_routes")}</span><IconButton
+        label={t("routes_panel.add_route")}
         onclick={add}
         disabled={saving || !options.length}
       >
@@ -85,40 +88,41 @@
         onclick={() => (selected = index)}
       >
         <Route size={16} aria-hidden="true" /><span class="min-w-0">
-          <strong>{route.name || "未命名路由"}</strong><small>
-            {route.targets.length} 个目标 · {route.failover
-              ? "主备切换"
-              : "仅主连接"}
+          <strong>{route.name || t("routes_panel.unnamed_route")}</strong><small>
+            {t("routes_panel.target_count", { count: route.targets.length })} {route.failover
+              ? t("routes_panel.failover_enabled")
+              : t("routes_panel.primary_only")}
           </small>
         </span>
       </button>{/each}
     {#if !routes.length}<p class="settings-hint">
-        为同一用途组织不同供应商的模型。
+        {t("routes_panel.group_models_from_different_providers_for_the_same_purpose")}
       </p>{/if}
   </aside>
-  <section class="settings-form" aria-label="路由配置">
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (独立滚动区域需要键盘焦点，以支持方向键和翻页键) -->
+  <section class="settings-form" aria-label={t("routes_panel.route_configuration")} tabindex="0">
     {#if current}
       <div class="settings-section-heading">
         <div>
-          <h2>路由队列</h2>
-          <p>按顺序尝试，排在第一位的是主目标。</p>
+          <h2>{t("routes_panel.route_queue")}</h2>
+          <p>{t("routes_panel.targets_are_tried_in_order_with_the_first_as_primary")}</p>
         </div>
-        <IconButton label="移除路由" onclick={remove} disabled={saving}>
+        <IconButton label={t("routes_panel.remove_route")} onclick={remove} disabled={saving}>
           <Trash2 size={16} />
         </IconButton>
       </div>
       <div class="settings-fields">
         <label>
-          路由名称<input bind:value={current.name} disabled={saving} />
+          {t("routes_panel.route_name")}<input bind:value={current.name} disabled={saving} />
         </label>
         <label class="settings-check">
           <input
             type="checkbox"
             bind:checked={current.failover}
             disabled={saving}
-          />失败时切换到下一个目标
+          />{t("routes_panel.switch_to_the_next_target_on_failure")}
         </label>
-        <div class="grid gap-2" aria-label="按优先级排列的目标队列">
+        <div class="grid gap-2" aria-label={t("routes_panel.targets_ordered_by_priority")}>
           {#each current.targets as key, index (`${key}-${index}`)}<div
               class="route-member"
             >
@@ -127,19 +131,19 @@
               >
                 {label(key)}
               </span><IconButton
-                label={`上移 ${label(key)}`}
+                label={t("routes_panel.move_up", { name: label(key) })}
                 onclick={() => move(index, -1)}
                 disabled={saving || index === 0}
               >
                 <ArrowUp size={14} />
               </IconButton><IconButton
-                label={`下移 ${label(key)}`}
+                label={t("routes_panel.move_down", { name: label(key) })}
                 onclick={() => move(index, 1)}
                 disabled={saving || index === current.targets.length - 1}
               >
                 <ArrowDown size={14} />
               </IconButton><IconButton
-                label={`移出队列 ${label(key)}`}
+                label={t("routes_panel.remove_target", { name: label(key) })}
                 onclick={() => {
                   if (current)
                     current.targets = current.targets.filter(
@@ -154,15 +158,15 @@
         </div>
         {#if available.length}<div class="flex items-end gap-2">
             <label class="flex-1">
-              添加目标<select bind:value={adding} disabled={saving}>
+              {t("routes_panel.add_target")}<select bind:value={adding} disabled={saving}>
                 <option value="">
-                  选择供应商与模型
+                  {t("routes_panel.select_provider_and_model")}
                 </option>{#each available as item}<option value={item.key}>
                     {item.label}
                   </option>{/each}
               </select>
             </label><IconButton
-              label="加入路由队列"
+              label={t("routes_panel.add_to_route_queue")}
               onclick={append}
               disabled={saving || !adding}
             >
@@ -170,11 +174,11 @@
             </IconButton>
           </div>{/if}
         {#if !current.targets.length}<p class="settings-hint">
-            路由至少需要一个目标，保存前请补充队列。
+            {t("routes_panel.add_at_least_one_target_before_saving_the_route")}
           </p>{/if}
         <div class="settings-two-columns">
           <label>
-            请求 / 首块超时（毫秒）<input
+            {t("routes_panel.request_first_chunk_timeout_ms")}<input
               type="number"
               min="1"
               max="600000"
@@ -183,7 +187,7 @@
             />
           </label>
           <label>
-            流式块间超时（毫秒）<input
+            {t("routes_panel.stream_idle_timeout_ms")}<input
               type="number"
               min="1"
               max="600000"
@@ -192,7 +196,7 @@
             />
           </label>
           <label>
-            连续失败阈值<input
+            {t("routes_panel.consecutive_failure_threshold")}<input
               type="number"
               min="1"
               max="100"
@@ -201,7 +205,7 @@
             />
           </label>
           <label>
-            失败冷却时间（毫秒）<input
+            {t("routes_panel.failure_cooldown_ms")}<input
               type="number"
               min="1"
               max="3600000"
@@ -211,15 +215,15 @@
           </label>
         </div>
         <p class="settings-hint">
-          临时网络错误、超时、限流和服务端错误可触发切换。认证与参数错误直接返回。流式响应开始后不会重放请求。
+          {t("routes_panel.transient_network_errors_timeouts_rate_limits_and_server_errors_can_trigger_fail")}
         </p>
       </div>
     {:else}<div class="settings-empty">
         <Route size={30} strokeWidth={1.4} />
-        <h2>让模型有主有备</h2>
-        <p>先配置供应商与模型，再添加命名路由。</p>
+        <h2>{t("routes_panel.give_your_models_a_backup")}</h2>
+        <p>{t("routes_panel.configure_providers_and_models_then_add_a_named_route")}</p>
         <IconButton
-          label="新增路由"
+          label={t("routes_panel.add_route")}
           onclick={add}
           disabled={!options.length}
           variant="outline"

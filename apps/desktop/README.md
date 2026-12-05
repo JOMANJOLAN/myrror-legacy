@@ -2,7 +2,7 @@
 
 桌面端使用 Tauri 2 和 SvelteKit / TypeScript，是仓库中第一个真正调用 Agent 的图形入口。页面围绕一次具体经历对话；模型需要保存观察或人物档案时，会在页面内暂停并要求确认。
 
-在 `apps/desktop` 下启动桌面端，然后通过侧栏底部“设置 → 供应商”添加模型；也可以提前准备 `config/providers.json`（格式见 `config/providers.json.example`）。开发命令：
+先复制根目录 `.env.example` 为 `.env`，设置本机绝对路径和密钥，再在 `apps/desktop` 下启动桌面端，然后通过侧栏底部“设置 → 供应商”添加模型；也可以提前准备 `config/providers.json`（格式见 `config/providers.json.example`）。开发命令：
 
 ```sh
 npm ci
@@ -13,18 +13,20 @@ npm run tauri dev
 
 ## 配置与数据
 
-- 应用运行配置为 `app.json`，管理 Agent 步数、输出上限、数据库连接池、查询预算、提示词与日志。完整位置规则、默认值和环境变量覆盖见 [应用配置与模型设置](../../docs/configuration.md)。
+- 应用运行配置为 `app.json`，管理 Agent 步数、输出上限、数据库连接池、查询预算与日志。完整位置规则、默认值和环境变量覆盖见 [应用配置与模型设置](../../docs/configuration.md)。
 - 模型页面支持新增、移除、编辑、默认模型与密钥管理；空白保留已有密钥，保存后在空闲会话中应用。运行中或有待确认任务时拒绝保存；不会清空对话历史。
-- `MYRROR_TARGET`、`MYRROR_PROVIDERS`、`MYRROR_DB` 继续覆盖模型选择、模型文件、数据库位置。桌面安装版可以在没有模型文件时打开设置，使用 Tauri 应用配置目录。
+- 所有文件位置由 `MYRROR_HOME` 主目录确定，目录布局见配置文档。开发构建由 dotenvy 加载 `.env`，发布构建只读取进程环境变量。路径变量就绪后，没有供应商文件仍可打开设置添加模型。`MYRROR_TARGET` 可覆盖当前目标。
 - 桌面端复用命令行示例的单对话（id 为 `main`）：启动时从 Store 恢复已完成的事件和待确认执行，每轮执行结束后再写回。页面重载或应用重启后，待确认项仍可继续决定。
 - 模型请求只发生在用户发送消息或确认工具之后；保存类工具必须经过确认才会执行。批准时先把执行记录从 `pending` 领取为 `running`，再执行工具；确认失败会终止并清理该执行，界面同时清空确认区并重新拉取状态，需要重新发送消息。
 
 ## Rust 命令
 
-前端调用九个命令（`src-tauri/src/commands.rs`）：
+前端调用十一个命令（`src-tauri/src/commands.rs`）：
 
 | 命令 | 用途 |
 | --- | --- |
+| `ui_settings` | 读取界面语言，不初始化 Agent |
+| `save_ui_settings` | 独立保存界面语言，允许对话运行中修改 |
 | `app_status` | 当前模型、数据库路径和待确认数量 |
 | `chat_history` | 恢复用户与助手的历史消息 |
 | `pending_confirmations` | 恢复页面重载后仍待决定的工具调用 |
@@ -46,3 +48,14 @@ npm run tauri dev
 - 已领取（`running`）的执行如果中途退出不会自动恢复，需要重新发送消息；这是为了避免重复执行写入工具。
 
 验证命令：在 `apps/desktop` 下执行 `npm run check`、`npm run build`，在仓库根目录执行 `cargo check -p desktop`。
+
+## 国际化
+
+使用 svelte-i18n 管理离线中英文词典，统一通过 lib/i18n/catalog.svelte.ts 的 t 入口渲染。设置 → 常规可实时切换，不重载页面。FormatJS 格式化器按语言与文案缓存，规避依赖库格式化缓存未包含语言的问题。用户输入、模型回答、昵称与备注不自动翻译。npm run check:i18n 检查词典键、参数、复数和跨语言规则；check 与 build 已包含该检查。脚本使用 Node 24，与 CI 一致。
+
+
+### 国际化与错误协议维护
+
+`npm run check:i18n` 同时执行词典检查与前后端错误码协议检查；`check` 和 `build` 会先运行它。检查可发现词典键/参数声明不一致，但不能证明每个组件调用都传齐了 ICU 参数，仍需核对真实调用分支。
+
+桌面命令错误仅传 `{code}`，前端按当前语言显示；旧字符串、JS Error、额外 message 字段和未知错误码不属于可显示的旧协议。语言偏好通过独立 UI 设置命令保存，不初始化 Agent，也不要求聊天空闲；启动时先使用缓存/系统语言，再异步读取 Rust 偏好。详见 [协议与国际化](../../docs/desktop-i18n-protocol-design.md)。

@@ -1,12 +1,11 @@
 //! 观察、行动、人物档案的读写。
 
-use crate::{
-    error::StoreError,
-    model::{ActionItem, ActionStatus, Observation, ObservationStatus, ProfileFact},
-    store::Store,
-};
+use crate::{error::StoreError, store::Store};
 use chrono::Utc;
-use myrror_common::MessageRef;
+use myrror_common::chat::{QqMessageKey, WeChatMessageKey};
+use myrror_common::records::{
+    ActionItem, ActionStatus, Observation, ObservationStatus, ProfileFact,
+};
 use sqlx::FromRow;
 use std::str::FromStr;
 use uuid::Uuid;
@@ -15,7 +14,8 @@ use uuid::Uuid;
 struct ObservationRow {
     id: String,
     text: String,
-    evidence_json: String,
+    qq_evidence_json: String,
+    wechat_evidence_json: String,
     status: String,
     created_at: i64,
     updated_at: i64,
@@ -36,7 +36,8 @@ struct ProfileRow {
     id: String,
     person_key: String,
     fact: String,
-    evidence_json: String,
+    qq_evidence_json: String,
+    wechat_evidence_json: String,
     created_at: i64,
     updated_at: i64,
 }
@@ -46,27 +47,32 @@ impl Store {
     pub async fn save_observation(
         &self,
         text: &str,
-        evidence: &[MessageRef],
+        qq_evidence: &[QqMessageKey],
+        wechat_evidence: &[WeChatMessageKey],
     ) -> Result<Observation, StoreError> {
-        let id = Uuid::new_v4().to_string();
+        let id = Uuid::now_v7().to_string();
         let now = Utc::now().timestamp();
-        let evidence_json = serde_json::to_string(evidence).map_err(StoreError::Json)?;
+        let qq_evidence_json = serde_json::to_string(qq_evidence).map_err(StoreError::Json)?;
+        let wechat_evidence_json =
+            serde_json::to_string(wechat_evidence).map_err(StoreError::Json)?;
 
         tracing::debug!(
             observation_id = %id,
-            evidence = evidence.len(),
+            qq_evidence = qq_evidence.len(),
+            wechat_evidence = wechat_evidence.len(),
             "saving observation"
         );
 
         sqlx::query(
-            "
-            insert into observations (id, text, evidence_json, status, created_at, updated_at)
-            values (?, ?, ?, 'active', ?, ?)
+            r"
+            insert into observations (id, text, qq_evidence_json, wechat_evidence_json, status, created_at, updated_at)
+            values (?, ?, ?, ?, 'active', ?, ?)
             ",
         )
         .bind(&id)
         .bind(text)
-        .bind(evidence_json)
+        .bind(qq_evidence_json)
+        .bind(wechat_evidence_json)
         .bind(now)
         .bind(now)
         .execute(&self.pool)
@@ -76,7 +82,8 @@ impl Store {
         Ok(Observation {
             id,
             text: text.into(),
-            evidence: evidence.into(),
+            qq_evidence: qq_evidence.into(),
+            wechat_evidence: wechat_evidence.into(),
             status: ObservationStatus::Active,
             created_at: now,
             updated_at: now,
@@ -86,8 +93,8 @@ impl Store {
     /// 最近的观察。
     pub async fn list_observations(&self, limit: usize) -> Result<Vec<Observation>, StoreError> {
         let rows = sqlx::query_as(
-            "
-            select id, text, evidence_json, status, created_at, updated_at
+            r"
+            select id, text, qq_evidence_json, wechat_evidence_json, status, created_at, updated_at
             from observations
             order by created_at desc
             limit ?
@@ -132,7 +139,7 @@ impl Store {
         let now = Utc::now().timestamp();
 
         sqlx::query(
-            "
+            r"
             update observations
             set status = 'retracted', updated_at = ?
             where id = ?
@@ -153,11 +160,11 @@ impl Store {
         text: &str,
         due_at: Option<i64>,
     ) -> Result<ActionItem, StoreError> {
-        let id = Uuid::new_v4().to_string();
+        let id = Uuid::now_v7().to_string();
         let now = Utc::now().timestamp();
 
         sqlx::query(
-            "
+            r"
             insert into actions (id, text, status, created_at, due_at, result)
             values (?, ?, 'open', ?, ?, null)
             ",
@@ -183,7 +190,7 @@ impl Store {
     /// 最近的行动。
     pub async fn list_actions(&self, limit: usize) -> Result<Vec<ActionItem>, StoreError> {
         let rows = sqlx::query_as(
-            "
+            r"
             select id, text, status, created_at, due_at, result
             from actions
             order by created_at desc
@@ -201,7 +208,7 @@ impl Store {
     /// 标记行动完成。
     pub async fn complete_action(&self, id: &str, result: &str) -> Result<(), StoreError> {
         sqlx::query(
-            "
+            r"
             update actions
             set status = 'done', result = ?
             where id = ?
@@ -221,29 +228,34 @@ impl Store {
         &self,
         person_key: &str,
         fact: &str,
-        evidence: &[MessageRef],
+        qq_evidence: &[QqMessageKey],
+        wechat_evidence: &[WeChatMessageKey],
     ) -> Result<ProfileFact, StoreError> {
-        let id = Uuid::new_v4().to_string();
+        let id = Uuid::now_v7().to_string();
         let now = Utc::now().timestamp();
-        let evidence_json = serde_json::to_string(evidence).map_err(StoreError::Json)?;
+        let qq_evidence_json = serde_json::to_string(qq_evidence).map_err(StoreError::Json)?;
+        let wechat_evidence_json =
+            serde_json::to_string(wechat_evidence).map_err(StoreError::Json)?;
 
         tracing::debug!(
             profile_id = %id,
             person_key,
-            evidence = evidence.len(),
+            qq_evidence = qq_evidence.len(),
+            wechat_evidence = wechat_evidence.len(),
             "saving profile fact"
         );
 
         sqlx::query(
-            "
-            insert into profile_facts (id, person_key, fact, evidence_json, created_at, updated_at)
-            values (?, ?, ?, ?, ?, ?)
+            r"
+            insert into profile_facts (id, person_key, fact, qq_evidence_json, wechat_evidence_json, created_at, updated_at)
+            values (?, ?, ?, ?, ?, ?, ?)
             ",
         )
         .bind(&id)
         .bind(person_key)
         .bind(fact)
-        .bind(evidence_json)
+        .bind(qq_evidence_json)
+        .bind(wechat_evidence_json)
         .bind(now)
         .bind(now)
         .execute(&self.pool)
@@ -254,7 +266,8 @@ impl Store {
             id,
             person_key: person_key.into(),
             fact: fact.into(),
-            evidence: evidence.into(),
+            qq_evidence: qq_evidence.into(),
+            wechat_evidence: wechat_evidence.into(),
             created_at: now,
             updated_at: now,
         })
@@ -268,8 +281,8 @@ impl Store {
     ) -> Result<Vec<ProfileFact>, StoreError> {
         let rows = match person_key {
             Some(person_key) => sqlx::query_as(
-                "
-                    select id, person_key, fact, evidence_json, created_at, updated_at
+                r"
+                    select id, person_key, fact, qq_evidence_json, wechat_evidence_json, created_at, updated_at
                     from profile_facts
                     where person_key = ?
                     order by updated_at desc
@@ -283,8 +296,8 @@ impl Store {
             .map_err(StoreError::Sqlite)?,
 
             None => sqlx::query_as(
-                "
-                    select id, person_key, fact, evidence_json, created_at, updated_at
+                r"
+                    select id, person_key, fact, qq_evidence_json, wechat_evidence_json, created_at, updated_at
                     from profile_facts
                     order by updated_at desc
                     limit ?
@@ -313,7 +326,9 @@ fn observation_from_row(row: ObservationRow) -> Result<Observation, StoreError> 
     let observation = Observation {
         id: row.id,
         text: row.text,
-        evidence: serde_json::from_str(&row.evidence_json).map_err(StoreError::Json)?,
+        qq_evidence: serde_json::from_str(&row.qq_evidence_json).map_err(StoreError::Json)?,
+        wechat_evidence: serde_json::from_str(&row.wechat_evidence_json)
+            .map_err(StoreError::Json)?,
         status,
         created_at: row.created_at,
         updated_at: row.updated_at,
@@ -346,7 +361,9 @@ fn profile_from_row(row: ProfileRow) -> Result<ProfileFact, StoreError> {
         id: row.id,
         person_key: row.person_key,
         fact: row.fact,
-        evidence: serde_json::from_str(&row.evidence_json).map_err(StoreError::Json)?,
+        qq_evidence: serde_json::from_str(&row.qq_evidence_json).map_err(StoreError::Json)?,
+        wechat_evidence: serde_json::from_str(&row.wechat_evidence_json)
+            .map_err(StoreError::Json)?,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })
@@ -359,19 +376,24 @@ mod tests {
     #[tokio::test]
     async fn observations_round_trip() {
         let store = Store::in_memory().await.unwrap();
-        let evidence = vec![MessageRef::WeChat {
-            talker_id: "wxid_a".to_owned(),
-            server_id: 1,
+        let qq_evidence = vec![QqMessageKey {
+            chat_id: "qq-chat".into(),
+            msg_id: "123".into(),
+        }];
+        let wechat_evidence = vec![WeChatMessageKey {
+            chat_id: "wechat-chat".into(),
+            server_id: "123".into(),
         }];
         let saved = store
-            .save_observation("I keep seeking reassurance", &evidence)
+            .save_observation("I keep seeking reassurance", &qq_evidence, &wechat_evidence)
             .await
             .unwrap();
         let listed = store.list_observations(10).await.unwrap();
 
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, saved.id);
-        assert_eq!(listed[0].evidence, evidence);
+        assert_eq!(listed[0].qq_evidence, qq_evidence);
+        assert_eq!(listed[0].wechat_evidence, wechat_evidence);
 
         store
             .revise_observation(&saved.id, "revised observation")
@@ -386,10 +408,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn profile_evidence_round_trips_without_combining_platforms() {
+        let store = Store::in_memory().await.unwrap();
+        let qq = vec![QqMessageKey {
+            chat_id: "same-chat".into(),
+            msg_id: "1".into(),
+        }];
+        let wechat = vec![WeChatMessageKey {
+            chat_id: "same-chat".into(),
+            server_id: "1".into(),
+        }];
+        store
+            .save_profile_fact("person", "fact", &qq, &wechat)
+            .await
+            .unwrap();
+        let listed = store.list_profile_facts(Some("person"), 10).await.unwrap();
+        assert_eq!(listed[0].qq_evidence, qq);
+        assert_eq!(listed[0].wechat_evidence, wechat);
+        let all = store.list_profile_facts(None, 10).await.unwrap();
+        assert_eq!(all[0].qq_evidence, qq);
+        assert_eq!(all[0].wechat_evidence, wechat);
+    }
+
+    #[tokio::test]
     async fn profile_facts_round_trip() {
         let store = Store::in_memory().await.unwrap();
         store
-            .save_profile_fact("wxid_a", "cares about boundaries", &[])
+            .save_profile_fact("wxid_a", "cares about boundaries", &[], &[])
             .await
             .unwrap();
 

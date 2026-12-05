@@ -4,6 +4,6 @@ pub mod chunk;
 pub mod embed;
 pub mod search;
 
-pub use chunk::{Chunk, ChunkSource, MessageRef};
+pub use chunk::{Chunk, ChunkSource};
 pub use embed::{Embedder, EmbedderConfig};
 pub use search::{SearchHit, VectorIndex, cosine_similarity};

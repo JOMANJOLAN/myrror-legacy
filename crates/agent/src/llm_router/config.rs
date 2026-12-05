@@ -1,4 +1,9 @@
 //! 供应商中心配置。结构参考 cc-switch，由 Myrror 独立保存；不读取旧模型配置。
+//!
+//! 例如 providers["deepseek"].models 中 id="flash"、model="deepseek-flash"：
+//! model:deepseek:flash 是应用内的稳定选择键，真正发给 API 的名称是 deepseek-flash。
+//! route:daily 则先找到 daily 路由，再按它的 targets 选择具体模型；resolve_model 不解析路由。
+//! JSON 使用 camelCase（如 baseUrl / apiKeyEnv），Serde 转为 Rust 的 snake_case 字段。
 
 use super::RouteConfig;
 use crate::AgentError;
@@ -91,24 +96,29 @@ impl ProviderRegistry {
         Self::from_json(&std::fs::read_to_string(path).map_err(AgentError::Io)?)
     }
 
+    /// 只反序列化结构；入口还需调用 validate 检查跨字段引用与配置语义。
     pub fn from_json(text: &str) -> Result<Self, AgentError> {
         serde_json::from_str(text).map_err(AgentError::Json)
     }
 
     pub fn resolve_model(&self, key: &str) -> Result<(&Provider, &ModelConfig), AgentError> {
+        // model:deepseek:flash → (deepseek, flash)，分别查供应商 map 和该供应商的模型列表。
         let (provider_id, model_id) = key
             .strip_prefix("model:")
             .and_then(|key| key.split_once(':'))
             .ok_or_else(|| AgentError::Config("invalid provider/model target".into()))?;
+
         let provider = self
             .providers
             .get(provider_id)
             .ok_or_else(|| AgentError::Config("target provider does not exist".into()))?;
+
         let model = provider
             .models
             .iter()
             .find(|model| model.id == model_id)
             .ok_or_else(|| AgentError::Config("target model does not exist".into()))?;
+
         Ok((provider, model))
     }
 
@@ -120,9 +130,12 @@ impl ProviderRegistry {
 
     pub fn targets(&self) -> Vec<TargetView> {
         let mut providers = self.providers.values().collect::<Vec<_>>();
+
         providers
             .sort_by(|a, b| (a.sort_index, &a.name, &a.id).cmp(&(b.sort_index, &b.name, &b.id)));
+
         let mut targets = Vec::new();
+
         for provider in providers {
             for model in &provider.models {
                 targets.push(TargetView {
@@ -132,13 +145,16 @@ impl ProviderRegistry {
                 });
             }
         }
+
         let mut routes = self.routes.iter().collect::<Vec<_>>();
         routes.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+
         targets.extend(routes.into_iter().map(|(id, route)| TargetView {
             key: format!("route:{id}"),
             label: route.name.clone(),
             is_route: true,
         }));
+
         targets
     }
 
@@ -150,18 +166,23 @@ impl ProviderRegistry {
             .ok_or_else(|| {
                 AgentError::Config("尚未配置供应商，请打开设置添加供应商与模型。".into())
             })?;
+
         if !self.contains_target(&key) {
             return Err(AgentError::Config("selected target does not exist".into()));
         }
+
         Ok(key)
     }
 
     pub fn validate(&self) -> Result<(), AgentError> {
+        // 上限约束配置规模；后续分别校验身份、地址、模型和路由引用，不在这里发网络请求。
         if self.providers.len() > 128 || self.routes.len() > 128 {
             return Err(AgentError::Config("too many providers or routes".into()));
         }
+
         for (id, provider) in &self.providers {
             valid_id(id)?;
+
             if provider.id != *id
                 || provider.name.trim().is_empty()
                 || provider.provider_type.trim().is_empty()
@@ -172,8 +193,11 @@ impl ProviderRegistry {
                     "invalid provider identity, name or models".into(),
                 ));
             }
+
+            // URL 仅负责服务地址，凭据走独立字段；query / fragment 会干扰 SDK 追加路径。
             let url = reqwest::Url::parse(&provider.base_url)
                 .map_err(|_| AgentError::Config("invalid provider URL".into()))?;
+
             if !matches!(url.scheme(), "https" | "http")
                 || url.host_str().is_none()
                 || !url.username().is_empty()
@@ -185,6 +209,7 @@ impl ProviderRegistry {
                     "provider URL must be http(s) without embedded credentials".into(),
                 ));
             }
+
             if provider
                 .api_key
                 .as_ref()
@@ -194,7 +219,10 @@ impl ProviderRegistry {
                     "API key contains control characters".into(),
                 ));
             }
+
+            // 同一供应商内 ID 唯一，否则 model:p:m 无法唯一定位；不同供应商允许相同模型 ID。
             let mut models = HashSet::new();
+
             for model in &provider.models {
                 valid_id(&model.id)?;
                 if !models.insert(&model.id)
@@ -210,13 +238,19 @@ impl ProviderRegistry {
                 }
             }
         }
+
         for (id, route) in &self.routes {
             valid_id(id)?;
+
             if route.name.trim().is_empty() {
                 return Err(AgentError::Config("route name is required".into()));
             }
+
             route.validate()?;
+
             let mut seen = HashSet::new();
+
+            // 路由只引用已存在的具体模型，不递归嵌套路由；重复目标也不能提供额外回退能力。
             for target in &route.targets {
                 self.resolve_model(target)?;
                 if !seen.insert(target) {
@@ -224,6 +258,7 @@ impl ProviderRegistry {
                 }
             }
         }
+
         if self
             .current_target
             .as_ref()
@@ -231,6 +266,7 @@ impl ProviderRegistry {
         {
             return Err(AgentError::Config("selected target does not exist".into()));
         }
+
         Ok(())
     }
 }

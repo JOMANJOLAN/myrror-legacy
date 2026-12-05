@@ -1,3 +1,5 @@
+import { t } from "$lib/i18n/catalog.svelte";
+import { desktopErrorMessage } from "$lib/api/errors";
 import { desktop, isDesktop } from "$lib/api/desktop";
 import type { AppStatus, ChatMessage, ChatOutcome, PendingConfirmation } from "$lib/types";
 
@@ -10,17 +12,19 @@ export function createChat() {
   let status = $state<AppStatus | null>(null);
   let phase = $state<Phase>("idle");
   let available = $state(isDesktop());
-  let error = $state("");
-  let meta = $state("");
+  let failure = $state<unknown>(null);
+  let error = $derived(desktopErrorMessage(failure));
+  let usage = $state<{ steps: number; tokens: number } | null>(null);
+  let meta = $derived(usage ? t("chat.usage", usage) : "");
 
   function apply(outcome: ChatOutcome) {
     messages = outcome.messages;
     if (outcome.kind === "pending") {
       pending = outcome.confirmations;
-      meta = "";
+      usage = null;
     } else {
       pending = [];
-      meta = `${outcome.steps} 步 · ${outcome.total_tokens} tokens`;
+      usage = { steps: outcome.steps, tokens: outcome.total_tokens };
     }
   }
 
@@ -39,11 +43,11 @@ export function createChat() {
     }
     if (phase === "sending" || phase === "confirming") return;
     phase = "initializing";
-    error = "";
+    failure = null;
     try {
       await reload();
     } catch (err) {
-      error = String(err);
+      failure = err;
     } finally {
       phase = "idle";
     }
@@ -57,8 +61,8 @@ export function createChat() {
     if (!status || phase !== "idle" || pending.length > 0) return;
 
     phase = "sending";
-    error = "";
-    meta = "";
+    failure = null;
+    usage = null;
     const previous = messages;
     messages = [...messages, { role: "user", content: text }];
     input = "";
@@ -67,7 +71,7 @@ export function createChat() {
     } catch (err) {
       messages = previous;
       if (input === "") input = text;
-      error = String(err);
+      failure = err;
     } finally {
       phase = "idle";
     }
@@ -76,11 +80,11 @@ export function createChat() {
   async function decide(approved: boolean) {
     if (!available || phase !== "idle" || pending.length === 0) return;
     phase = "confirming";
-    error = "";
+    failure = null;
     try {
       apply(await desktop.confirm(pending, approved));
     } catch (err) {
-      error = String(err);
+      failure = err;
       try {
         await reload();
       } catch {

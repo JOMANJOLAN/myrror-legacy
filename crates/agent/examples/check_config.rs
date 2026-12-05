@@ -1,17 +1,16 @@
 //! 仅校验应用和供应商配置，不打开数据库，不发送模型请求或输出凭据。
 use agent::{
-    config::{AppConfig, ConfigPaths},
+    config::{AppConfig, ConfigPaths, load_environment},
     llm_router::{ProviderRegistry, build_client},
 };
 use anyhow::{Context, Result};
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let paths =
-        ConfigPaths::discover(None).context("failed to locate application configuration")?;
-    let config = AppConfig::load(&paths).context("failed to load application configuration")?;
+fn main() -> Result<()> {
+    load_environment().context("failed to load development environment")?;
+    let paths = ConfigPaths::from_env().context("failed to locate application configuration")?;
+    AppConfig::load(&paths).context("failed to load application configuration")?;
 
-    let registry = ProviderRegistry::from_file(paths.providers_file(&config))
+    let registry = ProviderRegistry::from_file(&paths.providers_file)
         .context("failed to load provider configuration")?;
     registry
         .validate()

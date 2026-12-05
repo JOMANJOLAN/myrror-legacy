@@ -1,6 +1,6 @@
 //! 桌面端退出协调：停止接收命令，等待已接受的操作结束，再释放资源。
 
-use crate::session::AppState;
+use crate::{error::CommandErrorCode, session::AppState};
 use anyhow::{Result, bail};
 use std::{
     future::Future,
@@ -24,12 +24,12 @@ pub(crate) struct Operation<'a> {
 impl Shutdown {
     pub(crate) async fn operation(&self) -> Result<Operation<'_>> {
         if self.started.load(Ordering::Acquire) {
-            bail!("应用正在退出，请稍候。");
+            bail!(CommandErrorCode::ShuttingDown);
         }
 
         let guard = self.operations.read().await;
         if self.started.load(Ordering::Acquire) {
-            bail!("应用正在退出，请稍候。");
+            bail!(CommandErrorCode::ShuttingDown);
         }
 
         Ok(Operation { _guard: guard })

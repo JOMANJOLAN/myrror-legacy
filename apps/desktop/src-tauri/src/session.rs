@@ -1,9 +1,9 @@
 //! 桌面端会话状态。
 //!
 //! Agent、对话历史和一次待确认的执行放在同一个可变会话里，由 Tauri 命令串行访问。
-//! 模型配置和数据路径沿用命令行示例：根目录的 `config/providers.json` 与本地 SQLite。
+//! 配置和数据库位置由入口解析 MYRROR_HOME 后传入，不以仓库根目录作为隐式路径。
 
-use crate::shutdown::Shutdown;
+use crate::{error::CommandErrorCode, shutdown::Shutdown};
 use anyhow::{Context, Result, bail};
 use myrror_agent::{
     Agent, AgentOutcome, ContentItem, Conversation, Event, PendingExecution, PendingToolCall,
@@ -127,13 +127,13 @@ pub struct Session {
 impl Session {
     async fn open(paths: &ConfigPaths) -> Result<Self> {
         let config = AppConfig::load(paths).context("读取应用配置失败")?;
-        let registry = ProviderRegistry::from_file(paths.providers_file(&config))
-            .context("读取供应商配置失败")?;
+        let registry =
+            ProviderRegistry::from_file(&paths.providers_file).context("读取供应商配置失败")?;
         let model_override = env::var("MYRROR_TARGET").ok();
         let model_id = registry
             .target_id(model_override.as_deref())
             .context("解析当前模型目标失败")?;
-        let db_path = paths.database_file(&config).to_string_lossy().into_owned();
+        let db_path = paths.database_file.to_string_lossy().into_owned();
         let store = Arc::new(
             Store::open_with_config(&db_path, &config.database, &config.query)
                 .await
@@ -170,7 +170,7 @@ impl Session {
 
     pub(crate) fn ensure_configurable(&self) -> Result<()> {
         if self.pending.is_some() {
-            bail!("请先处理待确认工具，再保存模型设置。");
+            bail!(CommandErrorCode::PendingConfirmation);
         }
 
         Ok(())
@@ -205,7 +205,7 @@ impl Session {
 
     pub async fn send(&mut self, input: &str) -> Result<ChatOutcome> {
         if self.pending.is_some() {
-            bail!("confirm pending tool calls before sending a new message");
+            bail!(CommandErrorCode::PendingConfirmation);
         }
         let outcome = self
             .agent
@@ -229,7 +229,7 @@ impl Session {
             }
         };
         if !claimed {
-            bail!("execution is no longer pending; please start a new message");
+            bail!(CommandErrorCode::NoPendingExecution);
         }
 
         let outcome = match self
@@ -391,8 +391,7 @@ mod tests {
     async fn configurable_session_with_store(store: Arc<Store>) -> Session {
         let registry = ProviderRegistry::from_json(r#"{"providers":{"p":{"id":"p","name":"Test","providerType":"custom","baseUrl":"https://example.test/v1","apiKey":"test-key","models":[{"id":"test","model":"test"},{"id":"other","model":"other"}]}}}"#).unwrap();
         let config = AppConfig::default();
-        let paths =
-            ConfigPaths::at(std::env::temp_dir().join("myrror-session-test-app.json")).unwrap();
+        let paths = crate::test_paths(std::env::temp_dir().join("myrror-session-test-app.json"));
         let agent = build_agent(
             &config,
             &paths,
@@ -415,7 +414,7 @@ mod tests {
     #[tokio::test]
     async fn agent_build_failure_keeps_the_domain_error() {
         let store = Arc::new(Store::in_memory().await.unwrap());
-        let paths = ConfigPaths::at(std::env::temp_dir().join("unused-myrror-error.json")).unwrap();
+        let paths = crate::test_paths(std::env::temp_dir().join("unused-myrror-error.json"));
         let error = build_agent(
             &AppConfig::default(),
             &paths,
@@ -432,9 +431,9 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_does_not_initialize_an_unused_session() {
-        let state = AppState::new(
-            ConfigPaths::at(std::env::temp_dir().join("unused-myrror-shutdown.json")).unwrap(),
-        );
+        let state = AppState::new(crate::test_paths(
+            std::env::temp_dir().join("unused-myrror-shutdown.json"),
+        ));
 
         state.finish_shutdown().await;
 
@@ -460,9 +459,9 @@ mod tests {
             .await
             .unwrap();
         let session = configurable_session_with_store(Arc::clone(&store)).await;
-        let state = AppState::new(
-            ConfigPaths::at(std::env::temp_dir().join("unused-myrror-shutdown.json")).unwrap(),
-        );
+        let state = AppState::new(crate::test_paths(
+            std::env::temp_dir().join("unused-myrror-shutdown.json"),
+        ));
         assert!(state.session.set(Mutex::new(session)).is_ok());
 
         state.finish_shutdown().await;
@@ -487,9 +486,9 @@ mod tests {
         reason = "故意持有会话锁，验证并发保存会被拒绝"
     )]
     async fn settings_reject_busy_and_pending_sessions() {
-        let state = AppState::new(
-            ConfigPaths::at(std::env::temp_dir().join("unused-myrror-settings.json")).unwrap(),
-        );
+        let state = AppState::new(crate::test_paths(
+            std::env::temp_dir().join("unused-myrror-settings.json"),
+        ));
         assert!(
             state
                 .session
@@ -538,7 +537,7 @@ mod tests {
             r#"{"providers":{"p":{"id":"p","name":"Test","providerType":"custom","baseUrl":"https://example.test/v1","apiKey":"test-key","models":[{"id":"other","model":"other"}]}}}"#,
         )
         .unwrap();
-        let paths = ConfigPaths::at(std::env::temp_dir().join("unused-myrror-app.json")).unwrap();
+        let paths = crate::test_paths(std::env::temp_dir().join("unused-myrror-app.json"));
         let agent = build_agent(
             &AppConfig::default(),
             &paths,

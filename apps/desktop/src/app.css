@@ -133,6 +133,13 @@
   border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
+/* 顶栏与侧栏顶部使用相同的尺寸过渡，避免跨断点时高度突然变化。 */
+.app-header,
+.brand,
+.rail-mark {
+  transition: height 240ms ease, flex-basis 240ms ease, padding 240ms ease;
+}
+
 [data-tauri-drag-region] {
   app-region: drag;
 }
@@ -458,6 +465,7 @@
 }
 
 .empty-mark {
+  transition: font-size 240ms ease, margin-bottom 240ms ease;
   font-family: Georgia, serif;
   color: #8a9d7d;
   font-size: 65px;

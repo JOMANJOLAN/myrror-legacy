@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "vite build",
+    "build": "npm run check:i18n && vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
-    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check": "npm run check:i18n && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "check:i18n": "node scripts/check-i18n.mjs && node scripts/check-error-protocol.mjs && node scripts/check-provider-presets.mjs"
   },
   "private": true,
   "dependencies": {
@@ -20,7 +21,9 @@
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",
     "dompurify": "^3.5.0",
+    "intl-messageformat": "^10.7.18",
     "marked": "^18.4.0",
+    "svelte-i18n": "^4.0.1",
     "tailwind-merge": "^3.7.3",
     "tailwind-variants": "^4.1.0"
   },
@@ -35,5 +38,10 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"
+  },
+  "overrides": {
+    "svelte-i18n": {
+      "esbuild": "^0.25.0"
+    }
   }
 }

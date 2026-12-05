@@ -1,9 +1,10 @@
+> 历史阶段记录：正文中的统一 chat_*、消息 UUID、混合引用或 import 直接写 Store 等内容，不代表当前接口。现行设计以 [平台资料](../../platform-chat-storage.md)、[crate 职责](../../crate-boundaries.md) 和 [数据库结构](../../database-schema.md) 为准；正文仅保留当时的决策与验证结果。
+
 # 导入层实现设计（Import）
 
-> 本文记录历史设计。现行接口见 [导入设计](2026-11-29-import-store-design.md) 与 [Store 设计](2026-11-30-store-design.md)。
+> 本文记录历史设计。现行接口见 [crate 职责](../../crate-boundaries.md) 与 [平台聊天资料](../../platform-chat-storage.md)。
 
-> **已被 [提取 + 存储设计](2026-11-29-import-store-design.md) 取代**：`parse` 阶段与
-> CSV/JSON 中间文件已删除，提取器直接写入 `SqliteStore`。本文保留作历史记录。
+> 历史演进：本文曾被 [提取 + 存储设计](2026-11-29-import-store-design.md) 取代，后者也已成为历史。当前提取器只返回本平台 common 数据，由入口交给 Store，不直接写库。
 
 日期：2026-11-29
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import { autoHeight } from "$lib/actions/auto-height";
   import {
     ArrowLeft,
@@ -32,24 +33,24 @@
   const pageInfo: Record<
     LibraryEntryKind,
     { title: string; description: string }
-  > = {
+  > = $derived({
     people: {
-      title: "新增人物档案条目",
-      description: "记录你对一个人的事实与认识。",
+      title: t("library_entry_editor.add_a_profile_entry"),
+      description: t("library_entry_editor.record_facts_and_observations_about_a_person"),
     },
     diary: {
-      title: "新增日记",
-      description: "记下今天发生的事，以及你当时的想法。",
+      title: t("library_entry_editor.add_a_diary_entry"),
+      description: t("library_entry_editor.write_about_your_day_and_what_you_were_thinking"),
     },
     notes: {
-      title: "新增随笔",
-      description: "留下一点此刻的想法，不必整理成完整的故事。",
+      title: t("library_entry_editor.add_a_note"),
+      description: t("library_entry_editor.capture_a_thought_without_having_to_tell_a_complete_story"),
     },
     saved: {
-      title: "新增收藏片段",
-      description: "留下值得回看的文字。",
+      title: t("library_entry_editor.save_a_passage"),
+      description: t("library_entry_editor.keep_words_you_would_like_to_revisit"),
     },
-  };
+  });
 
   let recordType = $state<RecordType>("note");
   let discardOpen = $state(false);
@@ -87,12 +88,12 @@
 
   let title = $derived(
     kind === "notes" && recordType === "manual"
-      ? "新增线下经历"
+      ? t("library_entry_editor.add_an_offline_experience")
       : pageInfo[kind].title,
   );
   let description = $derived(
     kind === "notes" && recordType === "manual"
-      ? "补充聊天记录之外发生的事。"
+      ? t("library_entry_editor.record_experiences_beyond_your_chat_history")
       : pageInfo[kind].description,
   );
 
@@ -103,70 +104,70 @@
           return [
             {
               key: "person",
-              label: "人物",
+              label: t("library_entry_editor.person"),
               type: "text",
-              placeholder: "姓名或会话标识",
+              placeholder: t("library_entry_editor.name_or_conversation_identifier"),
             },
             {
               key: "fact",
-              label: "事实或认识",
+              label: t("library_entry_editor.fact_or_observation"),
               type: "textarea",
-              placeholder: "记录一件具体的事，或你对这个人的认识",
+              placeholder: t("library_entry_editor.record_a_specific_event_or_an_observation_about_this_person"),
             },
           ];
         case "diary":
           return [
-            { key: "written_at", label: "写作时间", type: "datetime" },
+            { key: "written_at", label: t("library_entry_editor.written_at"), type: "datetime" },
             {
               key: "title",
-              label: "标题",
+              label: t("library_entry_editor.title"),
               type: "text",
-              placeholder: "给这一天起个标题",
+              placeholder: t("library_entry_editor.give_this_day_a_title"),
               optional: true,
             },
-            { key: "content", label: "正文", type: "textarea" },
+            { key: "content", label: t("library_entry_editor.body"), type: "textarea" },
             {
               key: "tags",
-              label: "标签",
+              label: t("library_entry_editor.tags"),
               type: "text",
-              placeholder: "例如：关系、工作、自我观察",
+              placeholder: t("library_entry_editor.for_example_relationships_work_self_reflection"),
               optional: true,
             },
           ];
         case "notes":
           return recordType === "manual"
             ? [
-                { key: "happened_at", label: "发生时间", type: "datetime" },
-                { key: "title", label: "标题", type: "text", optional: true },
-                { key: "content", label: "经过", type: "textarea" },
+                { key: "happened_at", label: t("library_entry_editor.occurred_at"), type: "datetime" },
+                { key: "title", label: t("library_entry_editor.title"), type: "text", optional: true },
+                { key: "content", label: t("library_entry_editor.what_happened"), type: "textarea" },
                 {
                   key: "people",
-                  label: "涉及人物",
+                  label: t("library_entry_editor.people_involved"),
                   type: "text",
-                  placeholder: "多个人名用逗号分隔",
+                  placeholder: t("library_entry_editor.separate_names_with_commas"),
                   optional: true,
                 },
-                { key: "tags", label: "标签", type: "text", optional: true },
+                { key: "tags", label: t("library_entry_editor.tags"), type: "text", optional: true },
               ]
             : [
-                { key: "created_at", label: "记录时间", type: "datetime" },
-                { key: "content", label: "内容", type: "textarea" },
-                { key: "tags", label: "标签", type: "text", optional: true },
+                { key: "created_at", label: t("library_entry_editor.recorded_at"), type: "datetime" },
+                { key: "content", label: t("library_entry_editor.content"), type: "textarea" },
+                { key: "tags", label: t("library_entry_editor.tags"), type: "text", optional: true },
               ];
         case "saved":
           return [
-            { key: "title", label: "标题", type: "text", optional: true },
-            { key: "content", label: "片段内容", type: "textarea" },
+            { key: "title", label: t("library_entry_editor.title"), type: "text", optional: true },
+            { key: "content", label: t("library_entry_editor.passage"), type: "textarea" },
             {
               key: "source",
-              label: "来源",
+              label: t("library_entry_editor.source"),
               type: "text",
-              placeholder: "例如：某次对话、阅读或自己的记录",
+              placeholder: t("library_entry_editor.for_example_a_conversation_reading_or_your_own_notes"),
               optional: true,
             },
             {
               key: "note",
-              label: "我的备注",
+              label: t("library_entry_editor.my_notes"),
               type: "textarea",
               optional: true,
             },
@@ -191,7 +192,7 @@
   <header
     class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-7 py-4"
   >
-    <IconButton label="返回对话" onclick={onBack}>
+    <IconButton label={t("library_entry_editor.back_to_conversation")} onclick={onBack}>
       <ArrowLeft size={18} />
     </IconButton>
     <span
@@ -214,11 +215,11 @@
     <div class="mx-auto w-full max-w-215 pb-6">
       {#if kind === "notes"}
         <div class="mb-8 flex flex-wrap items-center gap-3">
-          <span class="text-xs text-muted-foreground">记录类型</span>
+          <span class="text-xs text-muted-foreground">{t("library_entry_editor.entry_type")}</span>
           <div
             class="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted p-1"
             role="group"
-            aria-label="记录类型"
+            aria-label={t("library_entry_editor.entry_type")}
           >
             <button
               type="button"
@@ -226,7 +227,7 @@
               onclick={() => setRecordType("note")}
               class={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${recordType === "note" ? "bg-card text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
             >
-              随笔
+              {t("library_entry_editor.notes")}
             </button>
             <button
               type="button"
@@ -234,7 +235,7 @@
               onclick={() => setRecordType("manual")}
               class={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${recordType === "manual" ? "bg-card text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
             >
-              线下经历
+              {t("library_entry_editor.offline_experience")}
             </button>
           </div>
         </div>
@@ -249,7 +250,7 @@
             {field.label}{#if field.optional}<span
                 class="ml-1 font-normal opacity-70"
               >
-                （选填）
+                {t("library_entry_editor.optional")}
               </span>{/if}
           </label>
           <div class="entry-field-surface">
@@ -277,7 +278,7 @@
       {#if kind === "people"}
         <div class="mt-8">
           <span class="mb-2.5 block text-xs font-medium text-muted-foreground">
-            证据引用<span class="ml-1 font-normal opacity-70">（选填）</span>
+            {t("library_entry_editor.evidence_references")}<span class="ml-1 font-normal opacity-70">{t("library_entry_editor.optional")}</span>
           </span>
           <div
             class="rounded-lg border border-dashed border-input bg-muted px-4 py-8 text-center"
@@ -287,9 +288,9 @@
               strokeWidth={1.5}
               class="mx-auto mb-2 text-[#9aab9b]"
             />
-            <p class="text-xs text-muted-foreground">暂未添加引用</p>
+            <p class="text-xs text-muted-foreground">{t("library_entry_editor.no_references_added")}</p>
           </div>
-          <IconButton label="添加引用" variant="outline" class="mt-3">
+          <IconButton label={t("library_entry_editor.add_reference")} variant="outline" class="mt-3">
             <Plus size={16} />
           </IconButton>
         </div>
@@ -301,13 +302,13 @@
     class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-7 py-4"
   >
     <IconButton
-      label="丢弃编辑"
+      label={t("library_entry_editor.discard_changes")}
       variant="outline"
       onclick={() => (discardOpen = true)}
     >
       <Trash2 size={18} />
     </IconButton>
-    <IconButton label="保存" variant="default">
+    <IconButton label={t("library_entry_editor.save")} variant="default">
       <FolderCheck size={18} />
     </IconButton>
   </footer>
@@ -316,12 +317,12 @@
 <Dialog.Root bind:open={discardOpen}>
   <Dialog.Content onOpenAutoFocus={focusDiscardCancel}>
     <Dialog.Header>
-      <Dialog.Title>丢弃这次编辑？</Dialog.Title>
-      <Dialog.Description>当前填写的内容将不会保留。</Dialog.Description>
+      <Dialog.Title>{t("library_entry_editor.discard_these_changes")}</Dialog.Title>
+      <Dialog.Description>{t("library_entry_editor.your_current_changes_will_not_be_saved")}</Dialog.Description>
     </Dialog.Header>
     <Dialog.Footer>
       <IconButton
-        label="取消丢弃，继续编辑"
+        label={t("library_entry_editor.keep_editing")}
         id="discard-cancel"
         variant="outline"
         onclick={() => (discardOpen = false)}
@@ -329,7 +330,7 @@
         <X size={18} />
       </IconButton>
       <IconButton
-        label="确定丢弃"
+        label={t("library_entry_editor.confirm_discard")}
         variant="default"
         onclick={() => {
           discardOpen = false;

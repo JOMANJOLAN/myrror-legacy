@@ -4,28 +4,37 @@ Myrror 独立保存自己的配置，供应商结构参考 cc-switch：一个供
 
 `app.json` 管理运行参数，`providers.json` 保存供应商、模型、路由与当前目标。缺少 `app.json` 时使用默认值；缺少供应商文件时仍可进入桌面设置添加供应商。非法字段和越界参数会报错。
 
-## 文件位置
+## 文件位置与开发环境
 
-应用配置按以下顺序发现：
+文件位置只由一个环境变量 `MYRROR_HOME` 决定，表示 Myrror 的配置与数据主目录。变量缺失或为空时启动报错；相对目录以进程工作目录为基准，建议使用绝对路径。不自动搜索主目录，也不回退到 Tauri 应用目录。
 
-1. `MYRROR_CONFIG` 指定的应用文件。
-2. `MYRROR_PROVIDERS` 指定的供应商文件旁的 `app.json`。
-3. 当前目录向上查找项目 `config` 目录。
-4. 桌面安装版回退到 Tauri 应用配置目录，CLI 回退到当前目录的 `config`。
+| 相对于 MYRROR_HOME 的路径 | 用途 |
+| --- | --- |
+| `config/app.json` | 应用运行参数；不存在时使用默认值 |
+| `config/providers.json` | 供应商、模型与路由；不存在时可在桌面设置创建 |
+| `myrror.db` | 应用 SQLite 数据库 |
+| `config/prompts/reflection.md` | 外部复盘提示词；不存在时使用内置提示词 |
 
-`agent.providers_file`、`agent.instructions_file`、`database.path` 相对 `app.json` 所在目录解析。`MYRROR_PROVIDERS` 覆盖供应商文件，`MYRROR_TARGET` 覆盖当前目标，`MYRROR_DB` 覆盖数据库位置，`RUST_LOG` 覆盖日志过滤。环境变量里的相对路径以工作目录为基准。旧 `MYRROR_MODELS`、`MYRROR_MODEL` 不再使用。
+提示词文件存在但无法读取时仍会报错，不掩盖权限或其他 IO 错误。内容修改后需重启或重新应用 Agent。
 
-数据库默认位于项目根的 `myrror.db`；安装版默认在应用配置目录。供应商文件位置覆盖不会自行改变数据库位置。项目提供 `config/app.json.example` 和 `config/providers.json.example`，本机 `config/app.json` 与 `config/providers.json` 已被 Git 忽略。旧 app.json 若含 `agent.model` 或 `agent.models_file`，应移除并使用新的 `agent.providers_file`。
+开发步骤：
+
+1. 将根目录 `.env.example` 复制为 `.env`，把 `MYRROR_HOME` 设为主目录的绝对路径。沿用本仓库现有配置与数据库时，设置为仓库根目录即可。
+2. 将 `config/providers.json.example` 复制到主目录下的 `config/providers.json`，填写模型设置；示例使用 `DEEPSEEK_API_KEY` 引用密钥，可将密钥放在本机 `.env`。已有供应商文件直接保留。
+3. 可将 `config/app.json.example` 复制到主目录下的 `config/app.json`；文件不存在时使用默认值，设置保存时创建。
+4. 启动 CLI 或桌面开发命令。开发构建通过 dotenvy 从工作目录向父目录寻找 `.env`，已设置的进程环境变量优先。
+
+`.env` 与真实配置文件已被 Git 忽略，示例中不填写真实密钥。发布构建不自动读取 `.env`，在系统环境或启动脚本中设置 `MYRROR_HOME` 即可确定所有文件位置；供应商引用的密钥环境变量仍需另行提供。改变主目录后需重启应用；设置界面不修改目录。
+
+旧的 `MYRROR_ROOT`、`MYRROR_CONFIG`、`MYRROR_PROVIDERS`、`MYRROR_DB`、`MYRROR_INSTRUCTIONS` 均不再读取。迁移已有设置时，让 `MYRROR_HOME` 指向现有目录即可，程序不自动移动文件。`MYRROR_TARGET` 仍可覆盖模型或路由，`RUST_LOG` 仍可覆盖日志过滤，它们不负责文件位置。JSON 中的旧 `agent.providers_file`、`agent.instructions_file`、`database.path` 字段也不再支持。
 
 ## 运行参数
 
 | 配置项 | 默认值 | 用途 |
 | --- | --- | --- |
-| `agent.providers_file` | providers.json | 供应商配置文件 |
+| `ui.locale` | system | 界面语言：system、zh-CN、en；独立保存并实时生效，不要求对话空闲 |
 | `agent.max_steps` | 10 | 每次执行的最大循环次数，允许 1–1000 |
 | `agent.max_output_tokens` | null | 每次模型请求的输出 token 上限；null 使用服务端默认 |
-| `agent.instructions_file` | null | 自定义系统提示词文件；null 使用内置复盘提示词 |
-| `database.path` | null | 数据库位置 |
 | `database.write_pool.max_connections` | 5 | 业务连接池上限；内存测试库固定 1 个以保持数据 |
 | `database.query_pool.max_connections` | 4 | 独立只读查询池上限 |
 | `database.query_pool.acquire_timeout_ms` | 2000 | 等待查询连接的超时 |
@@ -46,7 +55,7 @@ Myrror 独立保存自己的配置，供应商结构参考 cc-switch：一个供
 
 参数在加载配置或打开 Store 时校验。旧 `query.max_nesting` 随 policy 移除，不再支持。Agent 查询使用只读池和资源预算，SQL 直接交给 SQLite，不维护表或函数白名单。结果大小上限不等于 SQLite 引擎的内存硬上限。
 
-常规设置开放执行步数、输出上限、日志和查询/池的常用参数。Agent 参数可在空闲时应用；查询、连接池、日志保存后提示重启。未展示的高级字段和路径保留原值。`instructions_file` 为 null 时使用内置提示词；设置外部文件后可不重新编译而修改提示词，但需重启或重新应用 Agent。
+常规设置开放执行步数、输出上限、日志和查询/池的常用参数。Agent 参数可在空闲时应用；查询、连接池、日志保存后提示重启。未展示的高级字段保留原值；文件路径独立于 JSON 与界面设置。外部提示词固定从 `MYRROR_HOME/config/prompts/reflection.md` 读取；内容修改后需重启或重新应用 Agent。
 
 ## 供应商结构
 
@@ -123,3 +132,7 @@ API Key 配在供应商层，所有下属模型共享，模型中不重复保存
 界面常量集中于 `apps/desktop/src/lib/config/ui.ts`；侧栏宽度和折叠状态保存在本机 WebView 的 localStorage。
 
 源码参考与适配记录见 `docs/superpowers/specs/2026-12-03-settings-routing-design.md`。新测试使用虚构供应商和本地虚构 HTTP 服务，不依赖真实凭据。
+
+## 界面语言
+
+设置 → 常规 → 界面语言可选择跟随系统、简体中文、English。桌面端通过独立 ui_settings / save_ui_settings 命令读写 app.json 的 ui.locale，不初始化 Agent 或访问聊天库；配置保存复用现有互斥锁及单文件原子替换。语言修改不重建页面，已编辑表单保留；保存后只有版本匹配的设置草稿会跟进新 revision，避免掩盖外部修改冲突。浏览器预览使用本地缓存模拟偏好，桌面端以配置文件为准。

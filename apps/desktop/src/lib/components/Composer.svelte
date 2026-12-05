@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import { UI } from "$lib/config/ui";
   import { ArrowUp } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
@@ -55,14 +56,14 @@
       bind:value
       onkeydown={keydown}
       rows={2}
-      placeholder="写下一件事，或一个还没想明白的问题…"
-      aria-label="输入复盘消息"
+      placeholder={t("composer.write_about_an_experience_or_a_question_you_are_still_exploring")}
+      aria-label={t("composer.enter_a_reflection_message")}
       class="composer-textarea"
       {disabled}
     />
     <div class="composer-toolbar">
       <span class="composer-shortcut">
-        <kbd>Ctrl</kbd> + <kbd>Enter</kbd> 发送
+        <kbd>Ctrl</kbd> + <kbd>Enter</kbd> {t("composer.send")}
       </span>
       <div class="composer-actions">
         <ModelSwitcher {model} {disabled} {busy} onChanged={onModelChanged} />
@@ -71,8 +72,8 @@
           size="icon"
           class="send-button"
           disabled={disabled || busy || value.trim() === ""}
-          aria-label={busy ? "处理中" : "发送"}
-          title={busy ? "处理中" : "发送"}
+          aria-label={busy ? t("composer.processing") : t("composer.send")}
+          title={busy ? t("composer.processing") : t("composer.send")}
         >
           {#if busy}
             <span class="loading-spinner" aria-hidden="true"></span>

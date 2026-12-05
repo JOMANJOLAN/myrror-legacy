@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import { onMount, type Snippet } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { isDesktop } from "$lib/api/desktop";
@@ -113,7 +114,7 @@
     id="desktop-library"
     class="desktop-sidebar"
     class:collapsed
-    aria-label="资料导航"
+    aria-label={t("app_shell.material_navigation")}
   >
     <div class="sidebar-expanded" hidden={collapsed} inert={collapsed}>
       <Sidebar {onOpenEntry} {onNavigateChat} {onSettings} />
@@ -131,7 +132,7 @@
         class="sidebar-resize"
         role="separator"
         tabindex="0"
-        aria-label="调整侧栏宽度"
+        aria-label={t("app_shell.resize_sidebar")}
         aria-orientation="vertical"
         aria-valuemin={UI.sidebar.minWidth}
         aria-valuemax={maximumWidth()}
@@ -155,8 +156,8 @@
           size="icon"
           variant="ghost"
           onclick={() => (collapsed = !collapsed)}
-          aria-label={collapsed ? "展开资料侧栏" : "收起资料侧栏"}
-          title={collapsed ? "展开资料侧栏" : "收起资料侧栏"}
+          aria-label={collapsed ? t("app_shell.expand_sidebar") : t("app_shell.collapse_sidebar")}
+          title={collapsed ? t("app_shell.expand_sidebar") : t("app_shell.collapse_sidebar")}
         >
           <PanelLeft size={18} strokeWidth={1.6} />
         </Button>
@@ -172,7 +173,7 @@
 {#if shuttingDown}
   <div class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-background/95 text-foreground" role="status" aria-live="polite">
     <span class="loading-spinner" aria-hidden="true"></span>
-    <strong>正在退出…</strong>
-    <p class="text-sm text-muted-foreground">等待当前操作完成并关闭数据库。</p>
+    <strong>{t("app_shell.closing")}</strong>
+    <p class="text-sm text-muted-foreground">{t("app_shell.waiting_for_current_operations_and_closing_the_database")}</p>
   </div>
 {/if}

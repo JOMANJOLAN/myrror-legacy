@@ -35,7 +35,7 @@ impl Conversation {
         let now = Utc::now();
 
         Self {
-            id: Uuid::new_v4().to_string(),
+            id: Uuid::now_v7().to_string(),
             events: Vec::new(),
             created_at: now,
             updated_at: now,

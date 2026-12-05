@@ -101,3 +101,7 @@ export type GeneralSettingsData = {
   revision: string;
   restart_required: boolean;
 };
+
+export type UiLocale = "system" | "zh-CN" | "en";
+export type UiSettings = { locale: UiLocale };
+export type UiSettingsSaved = UiSettings & { previousRevision: string; revision: string };

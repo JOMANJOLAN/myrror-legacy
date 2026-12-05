@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t, message } from "$lib/i18n/catalog.svelte";
+  import { desktopErrorMessage } from "$lib/api/errors";
   import { Check, ChevronDown } from "@lucide/svelte";
   import { desktop, isDesktop } from "$lib/api/desktop";
   import type { ProviderSettingsData } from "$lib/types";
@@ -16,13 +18,14 @@
   let open = $state(false);
   let loading = $state(false);
   let switching = $state(false);
-  let error = $state("");
+  let failure = $state<unknown>(null);
+  let error = $derived(desktopErrorMessage(failure));
   let snapshot = $state<ProviderSettingsData | null>(null);
   let loadedFor = $state<string | null>(null);
   let activeModel = $derived(snapshot?.effectiveTarget ?? model);
   let label = $derived(
     snapshot?.targets.find((target) => target.key === activeModel)?.label ??
-      "选择模型",
+      t("model_switcher.select_model"),
   );
   $effect(() => {
     if (loadedFor !== model && isDesktop()) {
@@ -38,15 +41,15 @@
     open = !open;
     if (!open) return;
     loading = true;
-    error = "";
+    failure = null;
     try {
       if (!isDesktop()) {
-        error = "请在桌面端切换目标。";
+        failure = message("model_switcher.use_the_desktop_app_to_switch_targets");
         return;
       }
       snapshot = await desktop.providerSettings();
     } catch (err) {
-      error = String(err);
+      failure = err;
     } finally {
       loading = false;
     }
@@ -54,7 +57,7 @@
   async function choose(key: string) {
     if (!snapshot || switching || disabled || busy) return;
     switching = true;
-    error = "";
+    failure = null;
     try {
       const providers = snapshot.providers.map(
         ({ hasApiKey, ...provider }) => ({
@@ -72,7 +75,7 @@
       open = false;
       await onChanged();
     } catch (err) {
-      error = String(err);
+      failure = err;
     } finally {
       switching = false;
     }
@@ -103,7 +106,7 @@
     disabled={disabled || busy || switching}
     aria-haspopup="menu"
     aria-expanded={open}
-    title="切换供应商模型或路由"
+    title={t("model_switcher.switch_provider_model_or_route")}
   >
     <span class="truncate">{label}</span><ChevronDown
       size={12}
@@ -111,13 +114,13 @@
       aria-hidden="true"
     />
   </button>
-  {#if open}<div class="model-menu" role="menu" aria-label="切换目标">
-      {#if loading}<p class="model-message">正在读取配置…</p>{:else if error}<p
+  {#if open}<div class="model-menu" role="menu" aria-label={t("model_switcher.switch_target")}>
+      {#if loading}<p class="model-message">{t("model_switcher.loading_configuration")}</p>{:else if error}<p
           class="model-message model-error"
         >
           {error}
         </p>{:else if !snapshot?.targets.length}<p class="model-message">
-          尚未配置供应商与模型
+          {t("model_switcher.no_providers_or_models_configured")}
         </p>
       {:else}{#each snapshot.targets as target (target.key)}<button
             type="button"
@@ -128,7 +131,7 @@
             disabled={switching}
           >
             <span class="truncate">
-              {target.isRoute ? "路由 · " : ""}{target.label}
+              {target.isRoute ? t("model_switcher.route") : ""}{target.label}
             </span>{#if target.key === activeModel}<Check
                 size={13}
                 strokeWidth={2}

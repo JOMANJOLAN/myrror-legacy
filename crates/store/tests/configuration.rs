@@ -12,6 +12,7 @@ async fn configured_query_limits_are_enforced() {
         max_parameters: 1,
         ..QueryConfig::default()
     };
+
     let store = Store::in_memory_with_config(&StoreConfig::default(), &query)
         .await
         .unwrap();
@@ -35,8 +36,8 @@ async fn configured_query_limits_are_enforced() {
 
 #[test]
 fn defaults_and_invalid_limits() {
-    let store: StoreConfig = serde_json::from_str("{}").unwrap();
-    let query: QueryConfig = serde_json::from_str("{}").unwrap();
+    let store = serde_json::from_str::<StoreConfig>("{}").unwrap();
+    let query = serde_json::from_str::<QueryConfig>("{}").unwrap();
 
     assert_eq!(store.write_pool.max_connections, 5);
     assert_eq!(store.query_pool.max_connections, 4);

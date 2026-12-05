@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
+  import { untrack } from "svelte";
   import { UI } from "$lib/config/ui";
   import { assets } from "$app/paths";
   import { Tween } from "svelte/motion";
@@ -25,39 +27,39 @@
     onSettings: () => void;
   } = $props();
 
-  const sections = [
+  const sections = $derived([
     {
       id: "people",
-      title: "人物档案",
+      title: t("sidebar.people"),
       icon: Users,
-      description: "人物资料接入后，会显示在这里。",
-      addLabel: "新增人物档案条目",
+      description: t("sidebar.person_profiles_will_appear_here_when_connected"),
+      addLabel: t("library_entry_editor.add_a_profile_entry"),
     },
     {
       id: "diary",
-      title: "日记",
+      title: t("sidebar.diary"),
       icon: BookOpen,
-      description: "日记资料接入后，会显示在这里。",
-      addLabel: "新增日记",
+      description: t("sidebar.diary_entries_will_appear_here_when_connected"),
+      addLabel: t("library_entry_editor.add_a_diary_entry"),
     },
     {
       id: "notes",
-      title: "随笔",
+      title: t("library_entry_editor.notes"),
       icon: FileText,
-      description: "随笔资料接入后，会显示在这里。",
-      addLabel: "新增随笔",
+      description: t("sidebar.notes_will_appear_here_when_connected"),
+      addLabel: t("library_entry_editor.add_a_note"),
     },
     {
       id: "saved",
-      title: "收藏片段",
+      title: t("sidebar.saved_passages"),
       icon: Bookmark,
-      description: "收藏功能接入后，会显示在这里。",
-      addLabel: "新增收藏片段",
+      description: t("sidebar.saved_passages_will_appear_here_when_connected"),
+      addLabel: t("library_entry_editor.save_a_passage"),
     },
-  ];
+  ]);
   let expandedSection = $state("");
   const growth = new Tween(
-    sections.map(() => 0),
+    untrack(() => sections.map(() => 0)),
     { duration: UI.sidebar.animationMs, easing: cubicOut },
   );
 
@@ -82,14 +84,14 @@
       aria-hidden="true"
     />
     <strong>Myrror</strong>
-    <nav class="brand-nav" aria-label="工作空间">
+    <nav class="brand-nav" aria-label={t("sidebar.workspace")}>
       <Button
         size="icon"
         variant="ghost"
         class="icon-button brand-nav-button size-7"
         onclick={onNavigateChat}
-        aria-label="对话复盘"
-        title="对话复盘"
+        aria-label={t("sidebar.conversation_reflection")}
+        title={t("sidebar.conversation_reflection")}
       >
         <MessageCircle size={17} strokeWidth={1.6} />
       </Button>
@@ -144,8 +146,8 @@
       variant="ghost"
       class="icon-button sidebar-settings size-8"
       onclick={onSettings}
-      aria-label="设置"
-      title="设置"
+      aria-label={t("settings.settings")}
+      title={t("settings.settings")}
     >
       <Settings size={17} strokeWidth={1.6} />
     </Button>

@@ -6,20 +6,16 @@ edition = "2024"
 [dependencies]
 # Internal
 myrror-common = { workspace = true }
-myrror-store = { workspace = true }
 
 # External
-async-trait = { workspace = true }
-html-escape = { workspace = true }
-md5 = { workspace = true }
-rusqlite = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tracing = { workspace = true }
-zstd = { workspace = true }
 
 [dev-dependencies]
+# Only examples/tests orchestrate persistence; source adapters do not depend on Store.
+myrror-store = { workspace = true }
 # External
+anyhow = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

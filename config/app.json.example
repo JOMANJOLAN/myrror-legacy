@@ -1,12 +1,10 @@
 {
+  "ui": { "locale": "system" },
   "agent": {
-    "providers_file": "providers.json",
     "max_steps": 10,
-    "max_output_tokens": null,
-    "instructions_file": "prompts/reflection.md"
+    "max_output_tokens": null
   },
   "database": {
-    "path": null,
     "write_pool": {
       "max_connections": 5
     },

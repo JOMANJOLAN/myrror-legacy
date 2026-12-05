@@ -1,6 +1,6 @@
 use super::parse_args;
 use crate::{agent::ExecutionContext, error::AgentError, tools::tool::Tool};
-use myrror_common::MessageRef;
+use myrror_common::chat::{QqMessageKey, WeChatMessageKey};
 use myrror_store::Store;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -20,6 +20,7 @@ impl SaveProfileFactTool {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct SaveProfileFactArgs {
     #[schemars(description = "session key or name", required)]
     person_key: String,
@@ -28,8 +29,12 @@ struct SaveProfileFactArgs {
     fact: String,
 
     #[serde(default)]
-    #[schemars(description = "supporting evidence")]
-    evidence: Vec<MessageRef>,
+    #[schemars(description = "QQ evidence: chat_id and native msg_id")]
+    qq_evidence: Vec<QqMessageKey>,
+
+    #[serde(default)]
+    #[schemars(description = "WeChat evidence: chat_id and native server_id")]
+    wechat_evidence: Vec<WeChatMessageKey>,
 }
 
 #[async_trait::async_trait]
@@ -54,7 +59,12 @@ impl Tool for SaveProfileFactTool {
         let args: SaveProfileFactArgs = parse_args(arguments)?;
         let fact = self
             .store
-            .save_profile_fact(&args.person_key, &args.fact, &args.evidence)
+            .save_profile_fact(
+                &args.person_key,
+                &args.fact,
+                &args.qq_evidence,
+                &args.wechat_evidence,
+            )
             .await
             .map_err(AgentError::Store)?;
         serde_json::to_string(&fact).map_err(AgentError::Json)
@@ -62,5 +72,30 @@ impl Tool for SaveProfileFactTool {
 
     fn requires_confirmation(&self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn evidence_fields_are_platform_specific_and_old_arguments_are_rejected() {
+        let args: SaveProfileFactArgs =
+            serde_json::from_value(json!({"person_key":"person","fact":"fact",
+                "qq_evidence":[{"chat_id":"qq-chat","msg_id":"123"}],
+                "wechat_evidence":[{"chat_id":"wx-chat","server_id":"123"}]
+            }))
+            .unwrap();
+        assert_eq!(args.qq_evidence[0].msg_id, "123");
+        assert_eq!(args.wechat_evidence[0].server_id, "123");
+        assert!(
+            serde_json::from_value::<SaveProfileFactArgs>(
+                json!({"person_key":"person","fact":"fact","evidence":[]})
+            )
+            .is_err()
+        );
+        assert!(serde_json::from_value::<SaveProfileFactArgs>(json!({"person_key":"person","fact":"fact","qq_evidence":[{"chat_id":"qq-chat","server_id":"123"}]})).is_err());
     }
 }

@@ -15,18 +15,31 @@ use std::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct RouteConfig {
+    /// 路由展示名称；稳定路由 ID 由 ProviderRegistry.routes 的键决定。
     pub name: String,
 
+    /// 按优先级排列的具体模型键，格式为 model:<供应商 ID>:<模型 ID>。
+    /// 首项为首选模型，后续项用于失败切换；不允许引用其他路由或重复模型。
     pub targets: Vec<String>,
 
+    /// 是否在可重试失败时依次尝试后续模型，并跳过冷却中的目标。
+    /// 关闭时只调用首项；流式响应一旦开始输出，即使开启也不再切换模型。
     pub failover: bool,
 
+    /// 每个候选模型单次尝试的超时，单位毫秒，不是整条路由的总超时。
+    /// 非流式等待完整响应；流式等待建立响应流并取得首个数据项。
     pub request_timeout_ms: u64,
 
+    /// 流式首项之后，每次等待下一个数据项的最长时间，单位毫秒。
+    /// 每取得一个数据项后重新计时，不限制整个流的总时长。
     pub stream_idle_timeout_ms: u64,
 
+    /// 同一目标进入冷却前的连续可重试失败次数阈值。
+    /// 成功或不可重试错误会清零计数；启用失败切换时才会按冷却状态跳过目标。
     pub failure_threshold: u32,
 
+    /// 达到失败阈值后暂停尝试该目标的时间，单位毫秒。
+    /// 冷却结束后由后续请求触发单个恢复探测，不会自动启动后台请求。
     pub cooldown_ms: u64,
 }
 

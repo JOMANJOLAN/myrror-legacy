@@ -13,11 +13,12 @@ async fn setup() -> ToolBox {
     let store = Arc::new(Store::in_memory().await.unwrap());
 
     store
-        .save_profile_fact("Alice", "likes hiking", &[])
+        .save_profile_fact("Alice", "likes hiking", &[], &[])
         .await
         .unwrap();
+
     store
-        .save_observation("a useful observation", &[])
+        .save_observation("a useful observation", &[], &[])
         .await
         .unwrap();
 
@@ -82,9 +83,11 @@ async fn queries_live_data_with_parameters_ctes_and_aggregations() {
 
     let description = tools["query_database"].description();
 
+    assert!(description.contains("qq_messages"));
     assert!(description.contains("wechat_messages"));
     assert!(description.contains("content_json"));
-    assert!(description.contains("evidence_json"));
+    assert!(description.contains("qq_evidence_json"));
+    assert!(description.contains("wechat_evidence_json"));
 }
 
 #[tokio::test]

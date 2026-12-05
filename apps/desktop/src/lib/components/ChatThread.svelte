@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import { UI } from "$lib/config/ui";
   import {
     ArrowDown,
@@ -30,23 +31,23 @@
     onPrompt: (prompt: string) => void;
   } = $props();
 
-  const prompts = [
+  const prompts = $derived([
     {
-      title: "回看一次对话",
+      title: t("chat_thread.reflect_on_a_conversation"),
       icon: MessageSquareText,
-      text: "我想复盘一段对话，看看当时双方表达了什么需求。",
+      text: t("chat_thread.i_would_like_to_reflect_on_a_conversation_and_understand_the_needs_both_people_e"),
     },
     {
-      title: "梳理一种感受",
+      title: t("chat_thread.explore_a_feeling"),
       icon: Heart,
-      text: "最近有一种感受反复出现，我想从具体经历开始梳理。",
+      text: t("chat_thread.a_feeling_has_been_recurring_recently_i_would_like_to_explore_it_through_specifi"),
     },
     {
-      title: "观察自己的变化",
+      title: t("chat_thread.notice_your_changes"),
       icon: TrendingUp,
-      text: "我想看看，最近面对同一类事情时，自己的回应发生了什么变化。",
+      text: t("chat_thread.i_would_like_to_understand_how_my_responses_to_similar_situations_have_changed_r"),
     },
-  ];
+  ]);
 
   let viewport: HTMLElement | undefined = $state();
   let following = $state(true);
@@ -84,14 +85,14 @@
   bind:this={viewport}
   onscroll={scrollChanged}
 >
-  <section class="thread-scroll" aria-label="对话">
+  <section class="thread-scroll" aria-label={t("chat_thread.conversation")}>
     <div class="reading-width thread-content">
       {#if messages.length === 0}
         <div class="empty-conversation">
           <span class="empty-mark" aria-hidden="true">m.</span>
-          <h1>从一件具体的事开始。</h1>
+          <h1>{t("chat_thread.start_with_a_specific_experience")}</h1>
           <p class="empty-description">
-            发生了什么，你当时如何回应？<br />一起从经历里，寻找更清楚的理解。
+            {t("chat_thread.what_happened_and_how_did_you_respond")}<br />{t("chat_thread.explore_your_experiences_with_greater_clarity")}
           </p>
           <div class="prompt-grid">
             {#each prompts as prompt}
@@ -108,7 +109,7 @@
             {/each}
           </div>
           {#if !desktopAvailable}<p class="preview-note">
-              浏览预览 · 在桌面端连接你的资料与模型
+              {t("chat_thread.browser_preview_connect_your_materials_and_model_in_the_desktop_app")}
             </p>{/if}
         </div>
       {:else}
@@ -119,7 +120,7 @@
           {#if busy}
             <div class="working-indicator" role="status">
               <span class="loading-spinner" aria-hidden="true"></span><span>
-                正在整理这次回应…
+                {t("chat_thread.preparing_a_response")}
               </span>
             </div>
           {/if}
@@ -135,7 +136,7 @@
   {/if}
   {#if hasNew && messages.length > 0}
     <div class="latest-button">
-      <IconButton label="回到最新" variant="outline" onclick={toLatest}>
+      <IconButton label={t("chat_thread.jump_to_latest")} variant="outline" onclick={toLatest}>
         <ArrowDown size={17} />
       </IconButton>
     </div>

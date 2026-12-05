@@ -4,7 +4,7 @@
 
 | 工具 | 用途 | 人工确认 |
 | --- | --- | --- |
-| `query_database` | 对公开资料表执行一条只读 SQLite 查询 | 无需 |
+| `query_database` | 按提供的表结构执行一条只读 SQLite 查询 | 无需 |
 | `get_environment` | 读取当前时间、缓存的系统参数和当前执行状态 | 无需 |
 | `save_observation` | 保存观察与证据引用 | 需要 |
 | `save_profile_fact` | 保存人物档案条目与证据引用 | 需要 |
@@ -15,23 +15,24 @@
 
 ```json
 {
-  "sql": "select person_key, fact, evidence_json from profile_facts where person_key = ? order by updated_at desc limit 20",
+  "sql": "select person_key, fact, qq_evidence_json, wechat_evidence_json from profile_facts where person_key = ? order by updated_at desc limit 20",
   "parameters": ["Alice"]
 }
 ```
+
+优先用一条查询（join/CTE/聚合）取齐当前任务需要的字段，避免对每条消息、每个人重复调用；不要求读取整个数据库。结果超限时缩小范围，或用稳定排序分页，不能把截断结果当作全集。
 
 返回 `columns`、`rows`、`truncated`。行以数组形式返回，列名即使重复也不会丢失。BLOB 结果需要显式转换为文本，例如 `hex(...)`。如果结果被截断，模型应缩小时间范围、增加过滤或改为聚合，不能把当前结果当成全集。
 
 模型每次请求都能从工具描述看到应用表结构，定义直接使用现有迁移文件。常用资料表包括：
 
-- `wechat_messages`
-- `qq_chats`
-- `qq_messages`
+- `qq_users` / `qq_contacts` / `qq_chats` / `qq_members` / `qq_messages`
+- `wechat_users` / `wechat_contacts` / `wechat_chats` / `wechat_members` / `wechat_messages`
 - `observations`
 - `actions`
 - `profile_facts`
 
-时间戳使用 Unix 秒。QQ 消息与会话按 `chat_key` 关联，微信按 `talker_id` 区分会话。QQ 消息内容存储在 `content_json`；证据引用存储在 `evidence_json`。模型可使用 SQLite JSON 标量函数读取 JSON 内容。
+时间戳使用 Unix 秒。两平台各自通过 messages.chat_id = chats.id 关联消息与会话；QQ 输入的 chat_key 和微信源 talker_id 不是消息表外键。两边结构化内容均在 content_json 中；观察和人物事实的证据分别位于 qq_evidence_json / wechat_evidence_json。模型可使用 SQLite JSON 标量函数读取内容。
 
 读取能力取代原来的 `search_messages`、`get_context`、`list_observations`、`list_profile_facts` 工具。Store 的普通 Rust 查询方法保留，供应用其他模块使用。
 
@@ -71,4 +72,24 @@
 
 只使用系统接口、标准库和现成执行上下文。不会启动命令、扫描目录、枚举进程或磁盘、请求网络，也不等待 CPU 利用率采样。动态的剩余内存、CPU 使用率和 GPU 检测不在当前快照范围内。
 
-环境信息使用 `sysinfo`，仅启用 `system` 功能。Store 的数据库连接与执行仅使用 `sqlx`，不再依赖 `rusqlite`。项目导入模块原有的 rusqlite 不受影响。
+环境信息使用 `sysinfo`，仅启用 `system` 功能。Store 的数据库连接与执行仅使用 `sqlx`，不再依赖 `rusqlite`。源库 SQLCipher 采集由独立 Python 工具环境负责。
+
+
+
+## 分平台聊天资料
+
+QQ 与微信各有用户、联系人备注、会话、群成员和消息五张表。查询需在所属平台内按 UUID 关联；owner_id 指出“我”，sender_id 指出作者。微信 wxid / wechat_id、QQ uid / uin 分别表示源库身份和展示账号，不能按昵称合并用户。
+
+所有时间为 Unix 秒，未知消息时间为空。content_json 中保留内容和媒体引用。avatar 是图片 BLOB，查询其是否存在或 length(avatar) 即可，不直接通过 JSON 查询工具返回二进制。QQ 证据使用 chat_id+msg_id，微信证据使用 chat_id+server_id，分别放入 qq_evidence / wechat_evidence；数据库各有 *_evidence_json 字段。两张消息表没有独立消息 UUID。一次查询尽量取齐当前任务字段，查询权限和资源限制继续由既有只读池和配置管理。
+
+
+## 写入参数与证据
+
+save_observation 接收 text、qq_evidence、wechat_evidence；save_profile_fact 接收 person_key、fact 及这两组证据。QQ 项是 {chat_id,msg_id}，微信项是 {chat_id,server_id}。省略某组表示空数组，旧 evidence 参数被拒绝，不自动猜测平台。这两类工具都需人工确认；当前字段反序列化并不额外查询数据库验证每条证据是否存在，调用者应引用实际查询结果中的组合键。
+
+MCP 工具不在默认四个内置入口之内；调用方需显式连接、注册并关闭服务。当前只实现 stdio 传输和 tools 适配，不自动发现或启动桌面端 MCP 服务，也未接入 resources/prompts。远程工具默认需要确认，完整 MCP 结果会成为工具输出；它不属于桌面 code-only 错误协议。
+
+
+## 检索能力现状
+
+Embedder 目前只是生成向量的接口，尚未选择本地/API 后端，也未自动索引个人材料。VectorIndex 只在内存中保存文本块与向量并按余弦相似度排序，校验维度和有限值，同分稳定、零向量相似度为零。RetrievalError 描述索引/查询向量错误，不是具体嵌入服务错误；Chunk 可序列化不表示已接入数据库持久化。

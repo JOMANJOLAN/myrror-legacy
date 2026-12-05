@@ -80,7 +80,7 @@ impl Event {
         content: Vec<ContentItem>,
     ) -> Self {
         Self {
-            id: Uuid::new_v4().to_string(),
+            id: Uuid::now_v7().to_string(),
             execution_id: execution_id.into(),
             timestamp: Utc::now().timestamp(),
             author: author.into(),

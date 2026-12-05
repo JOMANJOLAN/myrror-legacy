@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t, message, type UiMessage } from "$lib/i18n/catalog.svelte";
+  import { desktopErrorMessage } from "$lib/api/errors";
   import { onMount } from "svelte";
   import {
     ArrowLeft,
@@ -15,6 +17,7 @@
   import GeneralPanel from "./settings/GeneralPanel.svelte";
   import { desktop, isDesktop } from "$lib/api/desktop";
   import type {
+    UiSettingsSaved,
     AppStatus,
     ProviderSettingsData,
     GeneralSettingsData,
@@ -39,11 +42,11 @@
     onBack: () => void;
     onSaved: () => Promise<void>;
   } = $props();
-  const sections = [
-    { id: "providers", label: "供应商", icon: Server },
-    { id: "routes", label: "路由", icon: Route },
-    { id: "general", label: "常规", icon: SlidersHorizontal },
-  ];
+  const sections = $derived([
+    { id: "providers", label: t("providers_panel.providers"), icon: Server },
+    { id: "routes", label: t("settings.routes"), icon: Route },
+    { id: "general", label: t("settings.general"), icon: SlidersHorizontal },
+  ]);
   let section = $state("providers");
   let snapshot = $state<ProviderSettingsData | null>(null);
   let providers = $state<ProviderDraft[]>([]);
@@ -52,8 +55,10 @@
   let general = $state<GeneralSettingsData | null>(null);
   let loading = $state(false);
   let saving = $state(false);
-  let error = $state("");
-  let notice = $state("");
+  let failure = $state<unknown>(null);
+  let error = $derived(desktopErrorMessage(failure));
+  let noticeMessage = $state<UiMessage | null>(null);
+  let notice = $derived(noticeMessage ? t(noticeMessage.messageKey, noticeMessage.values) : "");
   let targets = $derived(targetsFor(providers, routes));
   let canSave = $derived(
     isDesktop() &&
@@ -86,11 +91,11 @@
 
   async function load() {
     loading = true;
-    error = "";
-    notice = "";
+    failure = null;
+    noticeMessage = null;
     try {
       if (!isDesktop()) {
-        notice = "浏览器预览：可以查看与编辑，保存需要桌面运行环境。";
+        noticeMessage = message("settings.browser_preview_viewing_and_editing_are_available_saving_requires_the_desktop_ap");
         providers = [];
         routes = [];
         snapshot = null;
@@ -121,9 +126,9 @@
           return;
         }
       }
-      throw new Error("设置正在被其他操作修改，请重新加载。");
+      throw message("settings.settings_changed_elsewhere_please_reload");
     } catch (err) {
-      error = String(err);
+      failure = err;
     } finally {
       loading = false;
     }
@@ -132,15 +137,13 @@
   async function save() {
     if (!canSave) return;
     saving = true;
-    error = "";
-    notice = "";
+    failure = null;
+    noticeMessage = null;
     try {
       if (section === "general" && general) {
         general = await desktop.saveGeneralSettings(general);
         if (snapshot) snapshot.revision = general.revision;
-        notice = general.restart_required
-          ? "设置已保存。查询、连接池或日志参数需要重启后生效。"
-          : "设置已保存并应用。";
+        noticeMessage = general.restart_required ? message("settings.settings_saved_restart_to_apply_query_pool_or_logging_changes") : message("settings.settings_saved_and_applied");
       } else if (snapshot) {
         const edits = providers.map((provider) => ({
           id: provider.id,
@@ -162,7 +165,7 @@
               extra !== null &&
               (typeof extra !== "object" || Array.isArray(extra))
             )
-              throw new Error("额外请求参数必须是 JSON 对象。");
+              throw message("settings.additional_request_parameters_must_be_a_json_object");
             return {
               id: model.id,
               model: model.model,
@@ -192,18 +195,21 @@
           }),
         );
         if (general && snapshot) general.revision = snapshot.revision;
-        notice = "供应商、模型与路由已保存并应用。";
+        noticeMessage = message("settings.providers_models_and_routes_saved_and_applied");
       }
       await onSaved();
     } catch (err) {
-      error =
-        err instanceof SyntaxError
-          ? "额外请求参数的 JSON 格式有误。"
-          : String(err);
+      failure = err instanceof SyntaxError ? message("settings.additional_request_parameters_contain_invalid_json") : err;
     } finally {
       saving = false;
     }
   }
+  function uiChanged(saved: UiSettingsSaved) {
+    // 只更新基于同一配置版本的表单，不掩盖外部修改造成的冲突。
+    if (general?.revision === saved.previousRevision) general.revision = saved.revision;
+    if (snapshot?.revision === saved.previousRevision) snapshot.revision = saved.revision;
+  }
+
   onMount(() => {
     void load();
   });
@@ -211,16 +217,16 @@
 
 <div class="settings-page" aria-busy={loading || saving}>
   <header class="settings-header">
-    <IconButton label="返回对话" onclick={onBack} disabled={saving}>
+    <IconButton label={t("library_entry_editor.back_to_conversation")} onclick={onBack} disabled={saving}>
       <ArrowLeft size={18} />
     </IconButton>
     <div>
-      <h1>设置</h1>
-      <p>管理供应商、模型、请求路由与应用偏好。</p>
+      <h1>{t("settings.settings")}</h1>
+      <p>{t("settings.manage_providers_models_request_routing_and_app_preferences")}</p>
     </div>
   </header>
   <div class="settings-body">
-    <nav class="settings-navigation" aria-label="设置分类">
+    <nav class="settings-navigation" aria-label={t("settings.settings_sections")}>
       {#each sections as item}<IconButton
           label={item.label}
           class={section === item.id
@@ -238,7 +244,7 @@
         </p>{/if}
       {#if notice}<p class="settings-feedback" role="status">{notice}</p>{/if}
       {#if loading}<p class="p-6 text-sm text-muted-foreground">
-          正在读取设置…
+          {t("settings.loading_settings")}
         </p>
       {:else if section === "providers"}<ProvidersPanel
           bind:providers
@@ -252,7 +258,7 @@
           bind:defaultTarget
           {saving}
         />
-      {:else if general}<GeneralPanel bind:value={general} {saving} />{/if}
+      {:else if general}<GeneralPanel bind:value={general} {saving} onUiChanged={uiChanged} />{/if}
     </div>
   </div>
   <footer class="settings-footer">
@@ -260,47 +266,47 @@
       {#if section !== "general" && providers.length}<label
           class="settings-default"
         >
-          默认目标<select bind:value={defaultTarget} disabled={saving}>
+          {t("settings.default_target")}<select bind:value={defaultTarget} disabled={saving}>
             {#each targets as target (target.key)}<option value={target.key}>
-                {target.isRoute ? "路由 · " : ""}{target.label}
+                {target.isRoute ? t("model_switcher.route") : ""}{target.label}
               </option>{/each}
           </select>
         </label>{/if}
       <p class="settings-hint mt-2">
         {pendingCount > 0
-          ? "请先处理待确认工具，再保存设置。"
+          ? t("settings.review_pending_tool_approvals_before_saving_settings")
           : busy
-            ? "对话结束后可以保存设置。"
+            ? t("settings.settings_can_be_saved_when_the_conversation_finishes")
             : section === "general"
-              ? "查询、连接池和日志修改需重启。"
-              : "API Key 仅保存在本机配置文件，不回显已保存的密钥。"}
+              ? t("settings.query_connection_pool_and_logging_changes_require_a_restart")
+              : t("settings.api_keys_stay_in_local_configuration_saved_keys_are_never_returned_to_the_interf")}
       </p>
       {#if snapshot?.overrideTarget}<p class="settings-hint">
-          环境变量指定当前目标：{snapshot.overrideTarget}
+          {t("settings.target_set_by_environment")}{snapshot.overrideTarget}
         </p>{/if}
       <details class="settings-diagnostics">
-        <summary>配置位置与当前状态</summary>
-        <p>当前目标：{status?.model_id ?? "尚未连接"}</p>
-        {#if snapshot}<p>供应商配置：{snapshot.providersPath}</p>
-          <p>应用配置：{snapshot.appPath}</p>{/if}
+        <summary>{t("settings.configuration_paths_and_current_status")}</summary>
+        <p>{t("settings.current_target")}{status?.model_id ?? t("settings.not_connected")}</p>
+        {#if snapshot}<p>{t("settings.provider_configuration")}{snapshot.providersPath}</p>
+          <p>{t("settings.application_configuration")}{snapshot.appPath}</p>{/if}
       </details>
     </div>
     <div class="flex shrink-0 items-center gap-2">
       <IconButton
-        label="重新加载设置"
+        label={t("settings.reload_settings")}
         onclick={load}
         disabled={loading || saving}
       >
         <RefreshCw size={17} />
       </IconButton><IconButton
-        label="取消并返回对话"
+        label={t("settings.cancel_and_return_to_conversation")}
         variant="outline"
         onclick={onBack}
         disabled={saving}
       >
         <X size={17} />
       </IconButton><IconButton
-        label={saving ? "保存中" : "保存并应用设置"}
+        label={saving ? t("settings.saving") : t("settings.save_and_apply_settings")}
         variant="default"
         onclick={save}
         disabled={!canSave}
@@ -320,6 +326,7 @@
     flex-direction: column;
   }
   .settings-header {
+    transition: padding 240ms ease;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -342,6 +349,7 @@
     min-height: 0;
   }
   .settings-navigation {
+    transition: width 120ms ease-out;
     display: flex;
     width: 62px;
     flex-shrink: 0;
@@ -352,11 +360,15 @@
     padding: 16px 0;
   }
   .settings-content {
+    display: flex;
     flex: 1;
     min-width: 0;
-    overflow: auto;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
   }
   .settings-footer {
+    transition: padding 240ms ease, gap 240ms ease;
     display: flex;
     flex-shrink: 0;
     align-items: center;
@@ -374,6 +386,7 @@
     max-width: 240px;
   }
   .settings-feedback {
+    flex-shrink: 0;
     margin: 16px 20px;
     padding: 10px 14px;
     border-radius: 8px;
@@ -396,13 +409,29 @@
   .settings-page :global(.settings-split) {
     display: grid;
     grid-template-columns: 190px minmax(0, 1fr);
-    min-height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 3px;
+    padding: 3px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .settings-page :global(.settings-split > .settings-list),
+  .settings-page :global(.settings-split > .settings-form) {
+    border: 1px solid var(--border);
+    border-radius: 3px;
   }
   .settings-page :global(.settings-list) {
     min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     background: var(--muted);
     padding: 18px 12px;
-    border-right: 1px solid var(--border);
   }
   .settings-page :global(.settings-list-heading) {
     display: flex;
@@ -414,6 +443,7 @@
     color: var(--muted-foreground);
   }
   .settings-page :global(.settings-row) {
+    transition: padding 120ms ease-out;
     display: flex;
     width: 100%;
     min-width: 0;
@@ -448,7 +478,14 @@
     margin-top: 4px;
   }
   .settings-page :global(.settings-form) {
+    transition: padding 240ms ease;
+    flex: 1;
     min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
     padding: 24px;
   }
   .settings-page :global(.settings-section-heading) {
@@ -470,6 +507,7 @@
   }
   .settings-page :global(.settings-fields) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 18px;
   }
   .settings-page :global(label) {
@@ -571,11 +609,8 @@
   }
   @media (max-width: 850px) {
     .settings-page :global(.settings-split) {
-      grid-template-columns: 1fr;
-    }
-    .settings-page :global(.settings-list) {
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(100px, 1fr) minmax(0, 3fr);
     }
     .settings-page :global(.settings-row) {
       padding: 8px 10px;

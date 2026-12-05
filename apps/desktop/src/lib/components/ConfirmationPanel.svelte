@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import IconButton from "./IconButton.svelte";
   import { Check, X } from "@lucide/svelte";
   import type { PendingConfirmation } from "$lib/types";
@@ -17,18 +18,18 @@
     return (
       (
         {
-          save_observation: "保存观察",
-          save_profile_fact: "更新人物档案",
+          save_observation: t("confirmation_panel.save_observation"),
+          save_profile_fact: t("confirmation_panel.update_person_profile"),
         } as Record<string, string>
       )[name] ?? name
     );
   }
 </script>
 
-<section class="confirmation-panel" aria-label="待确认操作">
+<section class="confirmation-panel" aria-label={t("confirmation_panel.actions_awaiting_approval")}>
   <div class="confirmation-heading">
     <span class="status-dot warning" aria-hidden="true"></span>
-    <h3>有些内容，想先和你确认</h3>
+    <h3>{t("confirmation_panel.please_review_these_changes")}</h3>
   </div>
   {#each pending as item (item.tool_call_id)}
     <div class="confirmation-item">
@@ -37,10 +38,10 @@
     </div>
   {/each}
   <div class="confirmation-actions">
-    <span>确认后写入资料</span>
+    <span>{t("confirmation_panel.saved_to_your_materials_after_approval")}</span>
     <div class="flex items-center gap-2">
       <IconButton
-        label={pending.length > 1 ? "全部拒绝" : "暂不保存"}
+        label={pending.length > 1 ? t("confirmation_panel.reject_all") : t("confirmation_panel.do_not_save")}
         variant="outline"
         onclick={() => onDecide(false)}
         disabled={busy}
@@ -48,7 +49,7 @@
         <X size={18} />
       </IconButton>
       <IconButton
-        label={pending.length > 1 ? "全部批准" : "确认保存"}
+        label={pending.length > 1 ? t("confirmation_panel.approve_all") : t("confirmation_panel.confirm_and_save")}
         variant="default"
         onclick={() => onDecide(true)}
         disabled={busy}

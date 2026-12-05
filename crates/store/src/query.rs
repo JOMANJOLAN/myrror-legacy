@@ -172,20 +172,16 @@ fn query_arguments(parameters: &[Value]) -> Result<SqliteArguments, StoreError> 
                 Value::Number(value) if value.is_i64() => arguments.add(
                     value
                         .as_i64()
-                        .ok_or_else(|| StoreError::Data("invalid integer".into()))?,
+                        .ok_or_else(|| StoreError::Data("invalid intege".into()))?,
                 ),
                 Value::Number(value) if value.is_f64() => arguments.add(
                     value
                         .as_f64()
-                        .ok_or_else(|| StoreError::Data("invalid number".into()))?,
+                        .ok_or_else(|| StoreError::Data("invalid numbe".into()))?,
                 ),
                 Value::String(value) => arguments.add(value.clone()),
                 _ => return Err(StoreError::Data(
-                    concat!(
-                        r"parameters must be null, booleans, signed 64-bit integers, real numbers ",
-                        r"or strings",
-                    )
-                    .into(),
+                    "parameters must be null, booleans, signed 64-bit integers, real numbers or strings".into(),
                 )),
             };
 
@@ -310,13 +306,13 @@ mod tests {
         let store = Store::open(&path).await.unwrap();
 
         store
-            .save_profile_fact("Alice", "first", &[])
+            .save_profile_fact("Alice", "first", &[], &[])
             .await
             .unwrap();
 
         let result = store
             .query_database(
-                r"select fact from profile_facts where person_key = ?",
+                "select fact from profile_facts where person_key = ?",
                 &[json!("Alice")],
             )
             .await
@@ -326,18 +322,18 @@ mod tests {
 
         assert!(
             store
-                .query_database(r"delete from profile_facts", &[])
+                .query_database("delete from profile_facts", &[])
                 .await
                 .is_err()
         );
 
         store
-            .save_profile_fact("Alice", "second", &[])
+            .save_profile_fact("Alice", "second", &[], &[])
             .await
             .unwrap();
 
         let result = store
-            .query_database(r"select count(*) from profile_facts", &[])
+            .query_database("select count(*) from profile_facts", &[])
             .await
             .unwrap();
 
@@ -352,10 +348,13 @@ mod tests {
     async fn memory_stores_do_not_share_each_others_data() {
         let first = Store::in_memory().await.unwrap();
         let second = Store::in_memory().await.unwrap();
-        first.save_observation("only first", &[]).await.unwrap();
+        first
+            .save_observation("only first", &[], &[])
+            .await
+            .unwrap();
 
         let result = second
-            .query_database(r"select count(*) from observations", &[])
+            .query_database("select count(*) from observations", &[])
             .await
             .unwrap();
 
@@ -363,18 +362,30 @@ mod tests {
     }
 
     #[test]
-    fn schema_includes_material_and_application_tables() {
+    fn schema_includes_only_current_material_and_application_tables() {
         let schema = query_schema();
 
         for table in [
-            "wechat_messages",
+            "qq_users",
             "qq_messages",
+            "wechat_users",
+            "wechat_messages",
             "profile_facts",
             "executions",
             "conversations",
             "conversation_events",
         ] {
-            assert!(schema.contains(&format!("create table if not exists {table} (")));
+            assert!(schema.contains(&format!("create table {table} (")));
+        }
+
+        for obsolete in [
+            "chat_users",
+            "chat_messages",
+            "chat_imports",
+            "chat_assets",
+            "chat_message_sources",
+        ] {
+            assert!(!schema.contains(&format!("create table {obsolete} (")));
         }
     }
 
@@ -383,7 +394,7 @@ mod tests {
         let store = Store::in_memory().await.unwrap();
 
         for _ in 0..2 {
-            let result = store.query_database(r"select 1", &[]).await.unwrap();
+            let result = store.query_database("select 1", &[]).await.unwrap();
 
             assert_eq!(result.rows, vec![vec![json!(1)]]);
             assert_eq!(store.query_pool.size(), 1);
@@ -392,8 +403,8 @@ mod tests {
 
         let mut connection = store.query_pool.acquire().await.unwrap();
         let count: i64 = sqlx::query_scalar(concat!(
-            r"with recursive n(x) as (values(1) union all select x+1 from n ",
-            r"where x<100000) select sum(x) from n",
+            "with recursive n(x) as (values(1) union all select x+1 from n ",
+            "where x<100000) select sum(x) from n",
         ))
         .fetch_one(&mut *connection)
         .await
@@ -401,7 +412,7 @@ mod tests {
 
         assert_eq!(count, 5_000_050_000);
 
-        let write = sqlx::query(r"delete from profile_facts")
+        let write = sqlx::query("delete from profile_facts")
             .execute(&mut *connection)
             .await;
 
@@ -427,7 +438,7 @@ mod tests {
         drop(lease);
 
         let result = store
-            .query_database(r"select count(*) from observations", &[])
+            .query_database("select count(*) from observations", &[])
             .await
             .unwrap();
 
@@ -441,14 +452,14 @@ mod tests {
 
         assert!(
             store
-                .query_database(r"select missing_column from observations", &[])
+                .query_database("select missing_column from observations", &[])
                 .await
                 .is_err()
         );
 
         let result = store
             .query_database(
-                r"select 1.5, 7, 'text', null, true, false, cast(9 as int4)",
+                "select 1.5, 7, 'text', null, true, false, cast(9 as int4)",
                 &[],
             )
             .await
@@ -485,7 +496,7 @@ mod tests {
         assert_eq!(pool.size(), 4);
 
         for connection in [&mut first, &mut second, &mut third, &mut fourth] {
-            let value: i64 = sqlx::query_scalar(r"select 1")
+            let value = sqlx::query_scalar::<_, i64>("select 1")
                 .fetch_one(&mut **connection)
                 .await
                 .unwrap();

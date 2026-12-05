@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
+  import { applyProviderPreset } from "$lib/settings/provider-preset";
+  import { settingsLayout } from "$lib/actions/settings-layout";
   import { autoHeight } from "$lib/actions/auto-height";
   import { Plus, Trash2, Eye, EyeOff, Server, ChevronDown } from "@lucide/svelte";
   import IconButton from "../IconButton.svelte";
@@ -19,6 +22,8 @@
     defaultTarget: string;
     saving?: boolean;
   } = $props();
+  // Remember generated labels by stable ID; locale and list position may change.
+  const generatedNames = new Map<string, string>();
   let selected = $state(0);
   let showKey = $state(false);
   let current = $derived(providers[selected] ?? null);
@@ -48,11 +53,13 @@
   function add() {
     const id = crypto.randomUUID();
     const model = newModel();
+    const name = t("providers_panel.new_provider", { number: providers.length + 1 });
+    generatedNames.set(id, name);
     providers = [
       ...providers,
       {
         id,
-        name: `新供应商 ${providers.length + 1}`,
+        name,
         providerType: "custom",
         baseUrl: "",
         apiKeyEnv: "",
@@ -83,6 +90,7 @@
       current.models.map((model) => modelKey(current.id, model.id)),
     );
     const id = current.id;
+    generatedNames.delete(id);
     providers = providers.filter((provider) => provider.id !== id);
     prune(keys);
     selected = Math.min(selected, Math.max(0, providers.length - 1));
@@ -97,16 +105,16 @@
     if (!current) return;
     current.providerType = type;
     const item = presets.find((item) => item.type === type);
-    if (item && !current.baseUrl) current.baseUrl = item.url;
-    if (item && current.name.startsWith("新供应商")) current.name = item.name;
+    applyProviderPreset(current, item, generatedNames.get(current.id));
   }
 </script>
 
-<div class="settings-split">
-  <aside class="settings-list">
+<div class="settings-split" use:settingsLayout>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (独立滚动区域需要键盘焦点，以支持方向键和翻页键) -->
+  <aside class="settings-list" aria-label={t("providers_panel.provider_list")} tabindex="0">
     <div class="settings-list-heading">
-      <span>供应商</span><IconButton
-        label="新增供应商"
+      <span>{t("providers_panel.providers")}</span><IconButton
+        label={t("providers_panel.add_provider")}
         onclick={add}
         disabled={saving}
       >
@@ -121,44 +129,45 @@
         onclick={() => (selected = index)}
       >
         <Server size={16} aria-hidden="true" /><span class="min-w-0">
-          <strong>{provider.name || "未命名供应商"}</strong><small>
-            {provider.models.length} 个模型 · {provider.providerType}
+          <strong>{provider.name || t("providers_panel.unnamed_provider")}</strong><small>
+            {t("providers_panel.model_count", { count: provider.models.length })} {provider.providerType}
           </small>
         </span>
       </button>
     {/each}
     {#if !providers.length}<p class="settings-hint">
-        添加供应商，再配置它提供的模型。
+        {t("providers_panel.add_a_provider_then_configure_its_models")}
       </p>{/if}
   </aside>
-  <section class="settings-form" aria-label="供应商配置">
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (独立滚动区域需要键盘焦点，以支持方向键和翻页键) -->
+  <section class="settings-form" aria-label={t("providers_panel.provider_configuration")} tabindex="0">
     {#if current}
       <div class="settings-section-heading">
         <div>
-          <h2>供应商配置</h2>
-          <p>该供应商下的模型共用 URL 与凭据。</p>
+          <h2>{t("providers_panel.provider_configuration")}</h2>
+          <p>{t("providers_panel.models_from_this_provider_share_a_url_and_credentials")}</p>
         </div>
-        <IconButton label="移除供应商" onclick={remove} disabled={saving}>
+        <IconButton label={t("providers_panel.remove_provider")} onclick={remove} disabled={saving}>
           <Trash2 size={16} />
         </IconButton>
       </div>
       <div class="settings-fields">
         <label>
-          供应商名称<input
+          {t("providers_panel.provider_name")}<input
             bind:value={current.name}
-            placeholder="填写显示名称"
+            placeholder={t("providers_panel.enter_a_display_name")}
             disabled={saving}
           />
         </label>
         <label>
-          供应商类型
+          {t("providers_panel.provider_type")}
           <span class="provider-select">
             <select
               value={current.providerType}
               onchange={(event) => preset(event.currentTarget.value)}
               disabled={saving}
             >
-              <option value="custom">自定义</option>{#each presets as item}<option
+              <option value="custom">{t("providers_panel.custom")}</option>{#each presets as item}<option
                   value={item.type}
                 >
                   {item.name}
@@ -178,7 +187,7 @@
             placeholder="https://api.example.com/v1"
             disabled={saving}
           /><span class="settings-hint">
-            填写基础地址，不包含 /chat/completions。
+            {t("providers_panel.enter_the_base_url_without_chat_completions")}
           </span>
         </label>
         <div>
@@ -191,11 +200,11 @@
               spellcheck="false"
               bind:value={current.apiKey}
               placeholder={current.hasApiKey
-                ? "已保存，留空保留"
-                : "填写 API Key，或指定环境变量"}
+                ? t("providers_panel.saved_leave_blank_to_keep")
+                : t("providers_panel.enter_an_api_key_or_specify_an_environment_variable")}
               disabled={saving || current.clearApiKey}
             /><IconButton
-              label={showKey ? "隐藏新密钥" : "显示新密钥"}
+              label={showKey ? t("providers_panel.hide_new_key") : t("providers_panel.show_new_key")}
               onclick={() => (showKey = !showKey)}
               disabled={saving || !current.apiKey}
             >
@@ -211,19 +220,19 @@
                 if (current && event.currentTarget.checked) current.apiKey = "";
               }}
               disabled={saving}
-            />清除该供应商已保存的 API Key
+            />{t("providers_panel.clear_this_provider_s_saved_api_key")}
           </label>{/if}
         <label>
-          密钥环境变量<input
+          {t("providers_panel.api_key_environment_variable")}<input
             bind:value={current.apiKeyEnv}
-            placeholder="例如：DEEPSEEK_API_KEY（选填）"
+            placeholder={t("providers_panel.for_example_deepseek_api_key_optional")}
             disabled={saving}
           /><span class="settings-hint">
-            仅使用该供应商明确配置的凭据，不自动继承全局 API Key。
+            {t("providers_panel.only_this_provider_s_configured_credentials_are_used_a_global_api_key_is_not_inh")}
           </span>
         </label>
         <label>
-          接口协议
+          {t("providers_panel.api_protocol")}
           <span class="provider-select">
             <select disabled>
               <option>OpenAI Chat Completions</option>
@@ -233,11 +242,11 @@
         </label>
         <div class="settings-section-heading mt-3">
           <div>
-            <h2>模型</h2>
-            <p>模型名称可修改，稳定 ID 保持路由引用不变。</p>
+            <h2>{t("providers_panel.models_label")}</h2>
+            <p>{t("providers_panel.model_names_can_change_stable_ids_preserve_route_references")}</p>
           </div>
           <IconButton
-            label="新增供应商模型"
+            label={t("providers_panel.add_provider_model")}
             onclick={() => {
               if (current) current.models = [...current.models, newModel()];
             }}
@@ -247,16 +256,16 @@
           </IconButton>
         </div>
         {#each current.models as model (model.id)}
-          <section class="provider-model" aria-label="供应商模型">
+          <section class="provider-model" aria-label={t("providers_panel.provider_model")}>
             <div class="flex items-end gap-2">
               <label class="min-w-0 flex-1">
-                模型名称<input
+                {t("providers_panel.model_name")}<input
                   bind:value={model.model}
-                  placeholder="供应商实际接受的模型 ID"
+                  placeholder={t("providers_panel.model_id_accepted_by_the_provider")}
                   disabled={saving}
                 />
               </label><IconButton
-                label="移除供应商模型"
+                label={t("providers_panel.remove_provider_model")}
                 onclick={() => removeModel(model.id)}
                 disabled={saving || current.models.length === 1}
               >
@@ -268,34 +277,33 @@
                 type="checkbox"
                 bind:checked={model.stream}
                 disabled={saving}
-              />流式响应
+              />{t("providers_panel.stream_responses")}
             </label>
             <details class="mt-4">
-              <summary>额外请求参数</summary><label class="mt-3">
-                JSON 对象<textarea
+              <summary>{t("providers_panel.additional_request_parameters")}</summary><label class="mt-3">
+                {t("providers_panel.json_object")}<textarea
                   class="font-mono text-xs"
                   rows={2}
                   use:autoHeight={model.extraBodyText}
                   bind:value={model.extraBodyText}
                   disabled={saving}></textarea><span class="settings-hint">
-                  按 ChatCompletionClient::complete /
-                  ChatCompletionClient::stream 分组。
+                  {t("providers_panel.group_by_chatcompletionclient_complete_chatcompletionclient_stream")}
                 </span>
               </label>
             </details>
           </section>
         {/each}
         <details>
-          <summary>更多字段</summary>
+          <summary>{t("providers_panel.more_fields")}</summary>
           <div class="settings-fields mt-4">
             <label>
-              供应商网站<input
+              {t("providers_panel.provider_website")}<input
                 type="url"
                 bind:value={current.websiteUrl}
                 disabled={saving}
               />
             </label><label>
-              备注<textarea
+              {t("providers_panel.notes")}<textarea
                 rows={2}
                 bind:value={current.notes}
                 use:autoHeight={current.notes}
@@ -306,9 +314,9 @@
       </div>
     {:else}<div class="settings-empty">
         <Server size={30} strokeWidth={1.4} />
-        <h2>添加你的供应商</h2>
-        <p>配置名称、URL 和 API Key，再添加该供应商提供的模型。</p>
-        <IconButton label="新增供应商" onclick={add} variant="outline">
+        <h2>{t("providers_panel.add_your_provider")}</h2>
+        <p>{t("providers_panel.configure_a_name_url_and_api_key_then_add_the_provider_s_models")}</p>
+        <IconButton label={t("providers_panel.add_provider")} onclick={add} variant="outline">
           <Plus size={18} />
         </IconButton>
       </div>{/if}

@@ -1,0 +1,46 @@
+{
+  "verified_on": "2026-12-05",
+  "platform": "Windows x64",
+  "qq_tools": [
+    {
+      "path": "tools/qq-db/nt_msg_db_util",
+      "origin": "https://github.com/QQBackup/nt_msg_db_util.git",
+      "commit": "4b9d436a8a39529b5f9f34234fe8400c16c7a5d7"
+    },
+    {
+      "path": "tools/qq-db/qq-win-db-key",
+      "origin": "https://github.com/QQBackup/qq-win-db-key.git",
+      "commit": "5c643c39bdc65a7ce3ecc414052fdfd93d5f9107"
+    }
+  ],
+  "wechat_adapter": {
+    "path": "tools/wechatmsg-4x/WeChatMsg-4x/wx4",
+    "origin": "Local adapter; no verified upstream Git revision. Do not substitute an arbitrary WeChatMsg release.",
+    "private_source_archive": "exports/toolchain/wx4-adapter-source.zip",
+    "archive_sha256": "e4aeccb3c273791fe165b6f4adc86e33bdcc3f60bd85eb228f10e344c35bcbac",
+    "files": {
+      "wx4/__init__.py": "160419b4ff478949bf1e86d993892b9c9c86e9a4aa0411930b4e042bf96a6ec2",
+      "wx4/__main__.py": "538bb810d0206f67e650b47d1454d24586b0db0b3269af1d6fca9a530d7e0846",
+      "wx4/cli.py": "1156006bad3c35798e51658bb57305df2770b0c844fdedf55fd437ea0c8c6920",
+      "wx4/common.py": "1ec3336077e654d57e4c56eb8c9afb4815f08fd3845c9768afa5626e853b222b",
+      "wx4/decrypt.py": "67d1504eca27fb6945e3a5f43abb9d4fb8c779b58dc4f777f944bd6876ae10cf",
+      "wx4/export.py": "cbaa5eb470b3aa3a66049c257289acbd890bb6008580dc75a17b58b1fa36c5d1",
+      "wx4/gui.py": "09de2a3354be09bbe81821f116ee088ec9b20c2d3d090724ad923b9096039bf6",
+      "wx4/key.py": "02d49735e8a1f6f73f7c8a6853eccbacfdad9bc44c2d4dc815ac98508ae12174",
+      "wx4/media.py": "7dc5ed5ef737517372d6fc934517889f68f196a47427f75da024c214b72a08b8",
+      "wx4/paths.py": "686156b38eefb9fc5dac72691daebbe8835f08a52d18b541dab65a31e734bb62",
+      "wx4/reader.py": "6295ca0d83b39605bc140d8b11c2bbbd77fa7c8a9b41d6beb0522442628a0fb2"
+    }
+  },
+  "tested_preparation_environment": {
+    "python": "3.12.15",
+    "protobuf": "7.36.2",
+    "zstandard": "0.26.0",
+    "pycryptodomex": "3.24.2"
+  },
+  "tested_capture_environment": {
+    "python": "3.14 (nt_msg_db_util .venv)",
+    "sqlcipher": "4.12.0 community",
+    "dependency_lock": "tools/qq-db/nt_msg_db_util/uv.lock"
+  }
+}

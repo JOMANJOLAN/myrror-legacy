@@ -1,5 +1,7 @@
 //! Agent 执行循环、上下文、事件与确认。
 
+mod utils;
+
 pub mod callback;
 pub mod confirmation;
 pub mod context;

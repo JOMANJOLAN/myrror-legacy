@@ -1,7 +1,10 @@
 //! 供应商设置。凭据属于供应商，前端只收到是否已设置，不读取旧模型配置。
 
-use crate::session::{AppState, CONVERSATION_ID, build_agent};
-use anyhow::{Context, Result, bail};
+use crate::{
+    error::CommandErrorCode,
+    session::{AppState, CONVERSATION_ID, build_agent},
+};
+use anyhow::{Context, Result};
 use myrror_agent::{
     config::{AppConfig, ConfigPaths, files::write_json},
     llm_router::{
@@ -125,7 +128,7 @@ impl AppState {
             Some(session) => Some(
                 session
                     .try_lock()
-                    .map_err(|_| anyhow::anyhow!("对话正在运行，请结束后再保存设置。"))?,
+                    .map_err(|_| anyhow::Error::new(CommandErrorCode::Busy))?,
             ),
             None => None,
         };
@@ -133,9 +136,9 @@ impl AppState {
             session.ensure_configurable()?;
         }
         let config = AppConfig::load(&self.paths).context("读取应用配置失败")?;
-        let path = self.paths.providers_file(&config);
+        let path = self.paths.providers_file.clone();
         if input.revision != revision(&self.paths.app_file, &path)? {
-            bail!("配置已被其他操作修改，请重新加载后再保存。");
+            anyhow::bail!(CommandErrorCode::ConfigurationChanged);
         }
         if session.is_none() {
             ensure_no_saved_pending(&self.paths, &config).await?;
@@ -173,7 +176,7 @@ impl AppState {
 }
 
 pub(crate) async fn ensure_no_saved_pending(paths: &ConfigPaths, config: &AppConfig) -> Result<()> {
-    let path = paths.database_file(config);
+    let path = paths.database_file.clone();
     if path.exists() {
         let store = myrror_store::Store::open_with_config(&path, &config.database, &config.query)
             .await
@@ -181,7 +184,7 @@ pub(crate) async fn ensure_no_saved_pending(paths: &ConfigPaths, config: &AppCon
         let pending = store.load_pending_execution(CONVERSATION_ID).await;
         store.close().await;
         if pending.context("检查待确认执行失败")?.is_some() {
-            bail!("请先处理待确认工具，再保存设置。");
+            anyhow::bail!(CommandErrorCode::PendingConfirmation);
         }
     }
     Ok(())
@@ -196,8 +199,8 @@ pub(crate) fn read_registry(path: &Path) -> Result<ProviderRegistry> {
 }
 
 fn read_settings(paths: &ConfigPaths) -> Result<ProviderSettings> {
-    let config = AppConfig::load(paths).context("读取应用配置失败")?;
-    let path = paths.providers_file(&config);
+    AppConfig::load(paths).context("读取应用配置失败")?;
+    let path = paths.providers_file.clone();
     let registry = read_registry(&path)?;
     let override_target = std::env::var("MYRROR_TARGET").ok();
     let mut providers = registry
@@ -242,13 +245,13 @@ fn merge_providers(
     previous: &ProviderRegistry,
 ) -> Result<HashMap<String, Provider>> {
     if edits.is_empty() || edits.len() > 128 {
-        bail!("请配置 1 至 128 个供应商。");
+        anyhow::bail!(CommandErrorCode::InvalidProviderCount);
     }
     let mut providers = HashMap::new();
     let mut ids = HashSet::new();
     for edit in edits {
         if !ids.insert(edit.id.clone()) {
-            bail!("供应商 ID 不能重复。");
+            anyhow::bail!(CommandErrorCode::DuplicateProviderId);
         }
         let origin = previous.providers.get(&edit.id);
         let api_key_env = nonempty(edit.api_key_env);
@@ -264,12 +267,12 @@ fn merge_providers(
                 .as_ref()
                 .is_some_and(|env| !env.is_empty() && api_key_env.as_ref() == Some(env))
         {
-            bail!("修改 API URL 的站点时，必须移除或更换原密钥环境变量。");
+            anyhow::bail!(CommandErrorCode::CredentialEnvironmentChanged);
         }
 
         let replacement = nonempty(edit.api_key);
         if replacement.is_some() && edit.clear_api_key {
-            bail!("不能同时替换和清除 API Key。");
+            anyhow::bail!(CommandErrorCode::ConflictingKeyChanges);
         }
         if replacement.is_none()
             && !edit.clear_api_key
@@ -282,7 +285,7 @@ fn merge_providers(
                     .ok()
                     .map(|url| url.origin())
         {
-            bail!("API URL 的站点已改变，请填写新 API Key 或明确清除原密钥。");
+            anyhow::bail!(CommandErrorCode::CredentialOriginChanged);
         }
         let api_key = if edit.clear_api_key {
             None
@@ -387,7 +390,7 @@ mod tests {
     async fn first_provider_save_round_trips_models_routes_and_hides_keys() {
         let root = std::env::temp_dir().join(format!("myrror-provider-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
-        let paths = ConfigPaths::at(root.join("app.json")).unwrap();
+        let paths = crate::test_paths(root.join("app.json"));
         let state = AppState::new(paths.clone());
         let initial = state.provider_settings().await.unwrap();
         assert!(initial.providers.is_empty());
@@ -436,9 +439,7 @@ mod tests {
                 .is_err()
         );
         assert!(
-            read_registry(&paths.providers_file(&AppConfig::default()))
-                .unwrap()
-                .providers["p"]
+            read_registry(&paths.providers_file).unwrap().providers["p"]
                 .api_key
                 .is_some()
         );

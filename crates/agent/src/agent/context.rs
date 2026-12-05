@@ -87,7 +87,7 @@ impl ExecutionContext {
     /// 新建一次执行。
     pub fn new() -> Self {
         Self {
-            execution_id: Uuid::new_v4().to_string(),
+            execution_id: Uuid::now_v7().to_string(),
             events: Vec::new(),
             state: State::new(),
             current_step: 0,

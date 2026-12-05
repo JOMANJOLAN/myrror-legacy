@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "$lib/i18n/catalog.svelte";
   import { tick } from "svelte";
   import { AlertCircle, RefreshCw } from "@lucide/svelte";
   import Settings from "$lib/components/Settings.svelte";
@@ -64,12 +65,12 @@
   }
 </script>
 
-<svelte:head><title>Myrror · 对话复盘</title></svelte:head>
+<svelte:head><title>{t("pagepage.myrror_conversation_reflection")}</title></svelte:head>
 
 {#snippet composerArea()}
   <div class="composer-area" id="chat-composer">
     {#if chat.pending.length > 0}<p class="composer-notice">
-        先处理上方的保存确认，再继续对话。
+        {t("pagepage.review_the_save_requests_above_before_continuing")}
       </p>{/if}
     <Composer
       bind:value={chat.input}
@@ -107,11 +108,11 @@
       <div class="error-banner" role="alert">
         <AlertCircle size={17} class="shrink-0" />
         <div>
-          <strong>暂时没能完成这次操作</strong>
+          <strong>{t("pagepage.this_operation_could_not_be_completed")}</strong>
           <p>{chat.error}</p>
         </div>
         <IconButton
-          label="重新连接"
+          label={t("pagepage.reconnect")}
           variant="outline"
           onclick={chat.refresh}
           disabled={chat.busy}

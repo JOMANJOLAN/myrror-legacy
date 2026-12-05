@@ -2,6 +2,9 @@
 //!
 //! 调用方持有 [`Conversation`]；`run_turn` 开始一次新执行，`resume` 继续一次
 //! 等待确认的执行。执行结束的事件由循环追加到对话里并落库。
+//!
+//! 工具维持顺序执行，不引入资源读写声明或自定义排序器。
+//! 出现明确的并发需求后再评估只读并行；数据库事务与锁等待仍由存储层处理。
 
 use crate::{
     agent::{
@@ -13,10 +16,11 @@ use crate::{
         context::{ExecutionContext, TokenUsage},
         conversation::Conversation,
         event::{ContentItem, Event, ToolCall, ToolResultStatus},
+        utils::{append_events, tool_result_event},
     },
     config::AgentConfig,
     error::AgentError,
-    llm::{ChatMessage, ChatModel, ChatRequest, ChatResponse, Role},
+    llm::{ChatMessage, ChatModel, ChatRequest, ChatResponse, ToolCallAccumulator},
     tools::{Tool, ToolBox},
 };
 use futures::StreamExt;
@@ -61,6 +65,10 @@ pub struct Agent {
 
     max_steps: u32,
     max_output_tokens: Option<u32>,
+
+    /// 本次 Agent 调用是否使用 stream；默认取模型的 supports_streaming，可显式覆盖。
+    /// 使用 ChatModel 默认 stream 的实现会先 complete，再包装成单个增量，属于兼容输出，
+    /// 不代表模型提供原生流式。适配器若自行覆盖 stream，则以该实现的能力和错误为准。
     streaming: bool,
 
     before_tool_callbacks: Vec<Arc<dyn BeforeToolCallback>>,
@@ -121,25 +129,25 @@ impl Agent {
         self
     }
 
-    /// 挂一个工具调用前的回调。
+    /// 注册工具执行前的回调；回调可返回阻止执行的原因。
     pub fn with_before_tool_callback(mut self, callback: Arc<dyn BeforeToolCallback>) -> Self {
         self.before_tool_callbacks.push(callback);
         self
     }
 
-    /// 挂一个工具调用后的回调。
+    /// 注册工具执行后的回调；回调可替换结果状态与内容。
     pub fn with_after_tool_callback(mut self, callback: Arc<dyn AfterToolCallback>) -> Self {
         self.after_tool_callbacks.push(callback);
         self
     }
 
-    /// 挂一个模型请求前的回调。
+    /// 注册模型请求前的回调；回调可调整供应商无关的 ChatRequest。
     pub fn with_before_llm_callback(mut self, callback: Arc<dyn BeforeLlmCallback>) -> Self {
         self.before_llm_callbacks.push(callback);
         self
     }
 
-    /// 挂一个模型调用后的回调。
+    /// 注册模型调用后的回调；回调接收供应商无关的 ChatResponse。
     pub fn with_after_llm_callback(mut self, callback: Arc<dyn AfterLlmCallback>) -> Self {
         self.after_llm_callbacks.push(callback);
         self
@@ -165,6 +173,7 @@ impl Agent {
             .await
     }
 
+    /// 创建执行上下文并加入用户消息，然后交给统一执行循环。
     async fn run_turn_inner(
         &self,
         conversation: &mut Conversation,
@@ -215,6 +224,7 @@ impl Agent {
             .await
     }
 
+    /// 恢复待确认上下文，应用批准、拒绝及参数修改后继续执行；缺失决定按拒绝处理。
     async fn resume_inner(
         &self,
         conversation: &mut Conversation,
@@ -235,6 +245,8 @@ impl Agent {
             .await
     }
 
+    /// 统一驱动模型 → 工具 → 模型循环。run_turn 创建上下文，resume 恢复上下文。
+    /// resumed 是恢复中的 execution_id；完成后删除其待确认快照，不删除对话历史。
     async fn drive(
         &self,
         conversation: &mut Conversation,
@@ -254,6 +266,7 @@ impl Agent {
         );
 
         loop {
+            // 上下文步数超限
             if context.current_step >= self.max_steps {
                 tracing::warn!(
                     steps = context.current_step,
@@ -277,6 +290,7 @@ impl Agent {
                 max_tokens: self.max_output_tokens,
             };
 
+            // 钩子接收中性的 ChatRequest，与具体供应商协议无关；协议转换由模型适配器负责。
             for callback in &self.before_llm_callbacks {
                 callback.call(&context, &mut request).await;
             }
@@ -290,28 +304,14 @@ impl Agent {
                 "llm request"
             );
 
-            let response = if self.streaming {
-                match on_delta.as_mut() {
-                    Some(callback) => self.consume_stream(request, &mut **callback).await?,
-                    None => {
-                        let mut sink = |_text: &str| {};
-                        self.consume_stream(request, &mut sink).await?
-                    }
-                }
-            } else {
-                let response = self.client.complete(request).await?;
-                if let (Some(content), Some(callback)) =
-                    (response.content.as_deref(), on_delta.as_mut())
-                {
-                    (**callback)(content);
-                }
-                response
-            };
+            let response = self.consume(request, &mut on_delta).await?;
 
+            // 模型调用后的钩子只观察中性的响应，不参与供应商协议解析。
             for callback in &self.after_llm_callbacks {
                 callback.call(&context, &response).await;
             }
 
+            // 累加当前执行的 token 用量。
             context.usage += response.usage;
 
             tracing::debug!(
@@ -321,9 +321,11 @@ impl Agent {
                 "llm response"
             );
 
+            // 一次模型响应形成一个事件，其中可以同时包含文本和多个工具调用。
             let execution_id = context.execution_id.clone();
             let mut items = Vec::new();
 
+            // 将非空助手文本加入当前响应事件。
             if let Some(content) = response
                 .content
                 .as_ref()
@@ -335,16 +337,19 @@ impl Agent {
                 });
             }
 
+            // 保留本次响应中的全部工具调用及其调用 ID。
             for call in &response.tool_calls {
                 items.push(ContentItem::ToolCall(call.clone()));
             }
             context.add_event(Event::new(execution_id, "agent", items));
 
+            // 当前轮没有待执行工具，即按普通回复结束；空回复也按此规则结束。
             if response.tool_calls.is_empty() {
                 let output = response.content.unwrap_or_default();
                 context.final_result = Some(output.clone());
                 self.commit(conversation, &context).await?;
 
+                // 仅恢复执行持有旧快照；新执行无需清理。历史事件已由 commit 单独持久化。
                 if let Some(id) = resumed {
                     self.store
                         .delete_execution(&id)
@@ -361,10 +366,12 @@ impl Agent {
                 return Ok(AgentOutcome::Completed(AgentResult { output, context }));
             }
 
+            // 处理工具调用：记录不存在的工具、收集待确认调用，或直接执行。
             for call in response.tool_calls {
                 let Some(tool) = self.toolbox.get(&call.name) else {
                     tracing::warn!(tool = %call.name, "tool not found");
 
+                    // 每个工具结果独立成事件，通过 tool_call_id 对应先前的调用；失败也要回传模型。
                     let event = tool_result_event(
                         &context,
                         &call,
@@ -376,6 +383,7 @@ impl Agent {
                     continue;
                 };
 
+                // 保存调用及确认文案，暂停后由调用方收集用户决定。
                 if tool.requires_confirmation() {
                     tracing::debug!(tool = %call.name, "tool awaiting confirmation");
 
@@ -389,6 +397,7 @@ impl Agent {
 
                 tracing::debug!(tool = %call.name, "executing tool");
 
+                // 当前调用无需人工确认，按现有顺序执行并追加结果事件。
                 let (status, content) = self.execute_tool(tool.as_ref(), &call, &context).await;
 
                 tracing::debug!(
@@ -402,9 +411,11 @@ impl Agent {
                 context.add_event(event);
             }
 
+            // 还有待确认调用时暂停循环，等待 resume 提交批准或拒绝结果。
             if !context.pending_tool_calls.is_empty() {
                 let payload = serde_json::to_string(&context).map_err(AgentError::Json)?;
 
+                // 先持久化完整上下文，确保返回界面后或重启后仍能恢复这次执行。
                 self.store
                     .save_execution(&context.execution_id, &conversation.id, "pending", &payload)
                     .await
@@ -419,10 +430,12 @@ impl Agent {
                 return Ok(AgentOutcome::Pending(context));
             }
 
+            // 当前模型响应及工具处理完成后推进执行步数。
             context.increment_step();
         }
     }
 
+    /// 将确认决定匹配到待执行调用；未匹配或被拒绝时记录错误结果，不执行工具。
     async fn apply_confirmations(
         &self,
         context: &mut ExecutionContext,
@@ -431,11 +444,13 @@ impl Agent {
         let pending = std::mem::take(&mut context.pending_tool_calls);
 
         for PendingToolCall { tool_call, .. } in pending {
+            // 确认列表通常很短，线性匹配保持实现简单；大量批量确认时再评估索引。
             let confirmation = confirmations
                 .iter()
                 .find(|confirmation| confirmation.tool_call_id == tool_call.tool_call_id);
 
             let Some(confirmation) = confirmation else {
+                // 未收到该调用的决定时拒绝执行，并将结果反馈给模型。
                 tracing::warn!(tool = %tool_call.name, "missing confirmation, denied");
 
                 let event = tool_result_event(
@@ -449,6 +464,7 @@ impl Agent {
                 continue;
             };
 
+            // 用户明确拒绝时记录原因，不调用工具。
             if !confirmation.approved {
                 tracing::info!(tool = %tool_call.name, "tool denied by user");
 
@@ -461,6 +477,7 @@ impl Agent {
                 context.add_event(event);
                 continue;
             }
+
             tracing::debug!(tool = %tool_call.name, "tool approved");
 
             let arguments = confirmation
@@ -547,10 +564,34 @@ impl Agent {
         (status, content)
     }
 
+    async fn consume(
+        &self,
+        request: ChatRequest,
+        on_delta: &mut Option<&mut (dyn FnMut(&str) + Send)>,
+    ) -> Result<ChatResponse, AgentError> {
+        if self.streaming {
+            self.consume_stream(request, on_delta).await
+        } else {
+            self.consume_complete(request, on_delta).await
+        }
+    }
+
+    async fn consume_complete(
+        &self,
+        request: ChatRequest,
+        on_delta: &mut Option<&mut (dyn FnMut(&str) + Send)>,
+    ) -> Result<ChatResponse, AgentError> {
+        let response = self.client.complete(request).await?;
+        if let (Some(content), Some(on_delta)) = (response.content.as_deref(), on_delta.as_mut()) {
+            on_delta(content);
+        }
+        Ok(response)
+    }
+
     async fn consume_stream(
         &self,
         request: ChatRequest,
-        on_delta: &mut (dyn FnMut(&str) + Send),
+        on_delta: &mut Option<&mut (dyn FnMut(&str) + Send)>,
     ) -> Result<ChatResponse, AgentError> {
         let mut stream = self.client.stream(request).await?;
         let mut content = String::new();
@@ -561,23 +602,17 @@ impl Agent {
             let delta = delta?;
             if let Some(text) = delta.content {
                 content.push_str(&text);
-                on_delta(&text);
+                if let Some(on_delta) = on_delta {
+                    on_delta(&text);
+                }
             }
+
             if let Some(value) = delta.usage {
                 usage = value;
             }
 
             for call in delta.tool_calls {
-                let accumulator = calls.entry(call.index).or_default();
-                if let Some(id) = call.id {
-                    accumulator.id = Some(id);
-                }
-                if let Some(name) = call.name {
-                    accumulator.name = Some(name);
-                }
-                if let Some(arguments) = call.arguments {
-                    accumulator.arguments.push_str(&arguments);
-                }
+                calls.entry(call.index).or_default().accumulate(call);
             }
         }
 
@@ -590,7 +625,7 @@ impl Agent {
                 let arguments = if accumulator.arguments.is_empty() {
                     Value::Null
                 } else {
-                    serde_json::from_str::<Value>(&accumulator.arguments)
+                    serde_json::from_str(&accumulator.arguments)
                         .unwrap_or(Value::String(accumulator.arguments))
                 };
 
@@ -661,70 +696,6 @@ impl Agent {
 
         Ok(())
     }
-}
-
-#[derive(Default)]
-struct ToolCallAccumulator {
-    id: Option<String>,
-    name: Option<String>,
-    arguments: String,
-}
-
-fn append_events(events: &[Event], messages: &mut Vec<ChatMessage>) {
-    for event in events {
-        let mut assistant_content = None;
-        let mut tool_calls = Vec::new();
-        let mut others = Vec::new();
-
-        for item in &event.content {
-            match item {
-                ContentItem::Message { role, content } => {
-                    if role == "assistant" {
-                        assistant_content = Some(content.clone());
-                    } else {
-                        others.push(ChatMessage {
-                            role: Role::from(role),
-                            content: Some(content.clone()),
-                            tool_calls: Vec::new(),
-                            tool_call_id: None,
-                        });
-                    }
-                }
-                ContentItem::ToolCall(call) => tool_calls.push(call.clone()),
-                ContentItem::ToolResult {
-                    tool_call_id,
-                    content,
-                    ..
-                } => others.push(ChatMessage::tool(tool_call_id.clone(), content.clone())),
-            }
-        }
-
-        if !tool_calls.is_empty() {
-            messages.push(ChatMessage::assistant(assistant_content, tool_calls));
-        } else if let Some(content) = assistant_content {
-            messages.push(ChatMessage::assistant(Some(content), Vec::new()));
-        }
-
-        messages.extend(others);
-    }
-}
-
-fn tool_result_event(
-    context: &ExecutionContext,
-    call: &ToolCall,
-    status: ToolResultStatus,
-    content: String,
-) -> Event {
-    Event::new(
-        context.execution_id.clone(),
-        call.name.clone(),
-        vec![ContentItem::ToolResult {
-            tool_call_id: call.tool_call_id.clone(),
-            name: call.name.clone(),
-            status,
-            content,
-        }],
-    )
 }
 
 #[cfg(test)]
@@ -897,7 +868,6 @@ mod tests {
         let config = crate::config::AgentConfig {
             max_steps: 1,
             max_output_tokens: Some(77),
-            ..Default::default()
         };
         let agent = agent
             .with_runtime_config(&config)

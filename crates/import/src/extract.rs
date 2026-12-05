@@ -1,41 +1,25 @@
-//! 提取阶段：从已解密的本地数据库读取聊天记录，并写入 [`Store`]。
+//! QQ 与微信各自的来源适配协议。
 //!
-//! 数据来源用 trait 抽象：当前只有 `Dev*` 两个实现，分别读微信 `db_storage` 和 QQ
-//! `nt_msg_export.db`。以后要支持官方 JSON、其他工具或远端来源，新增实现即可，不必
-//! 改动存储或模型。
+//! 工具输出格式与主机环境可能变化，具体适配器负责转换为 common 的本平台数据。
+//! 两个 trait 分别维护平台语义，不接收 Store，也不提供跨平台统一消息对象。
 
-use myrror_store::Store;
+use crate::ExtractError;
+use myrror_common::chat::{QqImport, WeChatImport};
 
 pub mod dev;
-pub mod error;
 
-pub use dev::{DevQqExtractor, DevWeChatExtractor};
-pub use error::ExtractError;
-
-/// 微信提取器：读取数据源并写入 store。
-#[async_trait::async_trait]
-pub trait WeChatExtractor {
-    /// 执行提取。没有 `server_id` 的消息会被跳过，数量计入
-    /// [`ExtractStats::skipped_without_server_id`]。
-    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError>;
+/// 将一种工具的资料转换为 Qq 规范化输入，不接收或操作数据库。
+/// 当前是同步的本地材料解析；异步入口应将较大的阻塞提取放到阻塞任务中运行。
+/// 与另一平台的 Extractor 独立，不能用统一消息对象抹平身份或内容差异。
+pub trait QqExtractor: Send + Sync {
+    /// 读取与规范化；有效性过滤和来源字段解释属于实现，去重落库交给 Store。
+    fn extract(&self) -> Result<QqImport, ExtractError>;
 }
 
-/// QQ 提取器：读取数据源并写入 store。
-#[async_trait::async_trait]
-pub trait QqExtractor {
-    /// 执行提取。每个会话是一个 [`QqChatExport`]。
-    async fn extract(&self, store: &Store) -> Result<ExtractStats, ExtractError>;
-}
-
-/// 一次提取的统计。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ExtractStats {
-    /// 新写入的消息数（去重后）。
-    pub inserted: usize,
-
-    /// 因缺少有效 `server_id` 而跳过的消息数（仅微信）。
-    pub skipped_without_server_id: usize,
-
-    /// 处理的会话数（仅 QQ）。
-    pub chats: usize,
+/// 将一种工具的资料转换为 WeChat 规范化输入，不接收或操作数据库。
+/// 当前是同步的本地材料解析；异步入口应将较大的阻塞提取放到阻塞任务中运行。
+/// 与另一平台的 Extractor 独立，不能用统一消息对象抹平身份或内容差异。
+pub trait WeChatExtractor: Send + Sync {
+    /// 读取与规范化；有效性过滤和来源字段解释属于实现，去重落库交给 Store。
+    fn extract(&self) -> Result<WeChatImport, ExtractError>;
 }

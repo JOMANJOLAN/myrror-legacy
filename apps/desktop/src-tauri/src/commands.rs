@@ -1,7 +1,7 @@
 //! Tauri 命令：只向前端暴露可序列化的状态与结果。
 
 use crate::{
-    error::CommandResult,
+    error::{CommandErrorCode, CommandResult},
     session::{AppState, AppStatus, ChatMessageView, ChatOutcome, PendingConfirmation},
 };
 use myrror_agent::ToolConfirmation;
@@ -50,7 +50,7 @@ pub async fn chat_send(input: String, state: State<'_, AppState>) -> CommandResu
 
     let input = input.trim();
     if input.is_empty() {
-        return Err(anyhow::anyhow!("input is empty").into());
+        return Err(anyhow::Error::new(CommandErrorCode::InvalidInput).into());
     }
 
     let session = state.session().await?;
@@ -119,4 +119,21 @@ pub async fn save_general_settings(
     let _operation = state.shutdown.operation().await?;
 
     state.save_general_settings(input).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn ui_settings(
+    state: State<'_, AppState>,
+) -> CommandResult<crate::ui_settings::UiSettings> {
+    let _operation = state.shutdown.operation().await?;
+    state.ui_settings().await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn save_ui_settings(
+    input: crate::ui_settings::UiSettings,
+    state: State<'_, AppState>,
+) -> CommandResult<crate::ui_settings::UiSettingsSaved> {
+    let _operation = state.shutdown.operation().await?;
+    state.save_ui_settings(input).await.map_err(Into::into)
 }

@@ -1,0 +1,13 @@
+{
+  "qq": {
+    "live_db": "C:/ABSOLUTE/PATH/Tencent Files/ACCOUNT/nt_qq/nt_db/nt_msg.db",
+    "tool_dir": "C:/ABSOLUTE/PATH/myrror/tools/qq-db/nt_msg_db_util",
+    "owner_uid": "REPLACE_WITH_QQ_NATIVE_UID",
+    "owner_uin": "REPLACE_WITH_QQ_NUMBER"
+  },
+  "wechat": {
+    "tool_dir": "C:/ABSOLUTE/PATH/myrror/tools/wechatmsg-4x/WeChatMsg-4x",
+    "account_dir": "C:/ABSOLUTE/PATH/xwechat_files/REPLACE_WITH_WXID_abcd",
+    "owner_uid": "REPLACE_WITH_WXID"
+  }
+}

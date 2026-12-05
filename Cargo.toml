@@ -10,6 +10,16 @@ members = [
     "crates/utils",
 ]
 
+# 发布构建优先优化运行性能；这些设置由工作区内所有 crate 共用。
+[profile.release]
+opt-level = 3
+# 跨 crate 优化，使用 thin LTO 平衡优化效果与链接时间。
+lto = "thin"
+codegen-units = 1
+# 不打包调试信息，保留符号供运行问题排查。
+debug = false
+strip = "debuginfo"
+
 [workspace.dependencies]
 # Internal
 myrror-agent = { package = "agent", path = "crates/agent" }
@@ -33,8 +43,6 @@ chrono = "0.4.45"
 csv = "1.4.0"
 dotenvy = "0.15.7"
 futures = "0.3.34"
-html-escape = "0.3.1"
-md5 = "0.8.1"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
 reqwest = { version = "0.13.5", features = ["json"] }
@@ -45,7 +53,6 @@ rmcp = { version = "3.8.0", features = [
     "transport-child-process",
     "transport-io",
 ] }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -66,9 +73,8 @@ tokio = { version = "1.53.3", features = ["full"] }
 tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-uuid = { version = "1.29.2", features = ["v4"] }
+uuid = { version = "1.29.2", features = ["v4", "v7"] }
 zip = "9.6.1"
-zstd = "0.14.5"
 
 [workspace.lints.rust]
 # 项目目前没有 unsafe；先禁止新增。
