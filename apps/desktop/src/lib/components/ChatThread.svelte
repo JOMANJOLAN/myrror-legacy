@@ -63,6 +63,25 @@
   let savedLastContent = "";
   const shownMessages = $derived(renderKey === "chat" ? messages : []);
   const shownPending = $derived(renderKey === "chat" ? pending : []);
+  const railTurns = $derived(
+    shownMessages.reduce<
+      { index: number; question: string; answer: string }[]
+    >((turns, message, index) => {
+      if (message.role === "user") {
+        turns.push({ index, question: message.content, answer: "" });
+      } else {
+        const turn = turns.at(-1);
+        if (turn) {
+          turn.answer = turn.answer
+            ? `${turn.answer}\n${message.content}`
+            : message.content;
+        } else {
+          turns.push({ index, question: "", answer: message.content });
+        }
+      }
+      return turns;
+    }, []),
+  );
 
   $effect(() => {
     if (viewKey === previousViewKey) return;
@@ -114,6 +133,19 @@
     hasNew = false;
   }
 
+  function railPreview(content: string) {
+    const text = content.trim().replace(/\s+/g, " ");
+    return text.length > 32 ? `${text.slice(0, 32)}…` : text;
+  }
+
+  function jumpToMessage(index: number) {
+    const target = viewport?.querySelector<HTMLElement>(
+      `[data-message-index="${index}"]`,
+    );
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   $effect(() => {
     messages;
     pending;
@@ -129,8 +161,9 @@
   class="thread-region"
   class:is-empty={shownMessages.length === 0 && shownPending.length === 0}
 >
-  <section
-    class="thread-scroll"
+  <div class="thread-view">
+    <section
+      class="thread-scroll"
     aria-label={t("chat_thread.conversation")}
     bind:this={viewport}
     onscroll={scrollChanged}
@@ -163,8 +196,8 @@
           </div>
         {:else}
           <div class="message-list">
-            {#each shownMessages as message}
-              <MessageItem {message} />
+            {#each shownMessages as message, index}
+              <MessageItem {message} {index} />
             {/each}
             {#if busy}
               <div class="working-indicator" role="status">
@@ -180,6 +213,28 @@
         {/if}
     </div>
   </section>
+  {#if shownMessages.length > 0}
+    <nav
+      class="message-rail"
+      aria-label={t("chat_thread.message_navigation")}
+      style:opacity={contentOpacity}
+    >
+      {#each railTurns as turn (turn.index)}
+        <button
+          type="button"
+          class="rail-tick"
+          aria-label={`${railPreview(turn.question)} ${railPreview(turn.answer)}`.trim()}
+          onclick={() => jumpToMessage(turn.index)}
+        >
+          <span class="rail-tooltip">
+            {#if turn.question}<span class="rail-question">{railPreview(turn.question)}</span>{/if}
+            {#if turn.answer}<span class="rail-answer">{railPreview(turn.answer)}</span>{/if}
+          </span>
+        </button>
+      {/each}
+    </nav>
+  {/if}
+  </div>
   {#if composer}
     <div class="composer-slot">
       {#if hasNew && shownMessages.length > 0}
