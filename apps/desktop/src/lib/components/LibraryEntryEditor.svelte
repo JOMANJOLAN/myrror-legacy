@@ -23,9 +23,11 @@
   };
 
   let {
+    active = true,
     kind,
     onBack,
   }: {
+    active?: boolean;
     kind: LibraryEntryKind;
     onBack: () => void;
   } = $props();
@@ -55,6 +57,7 @@
   let recordType = $state<RecordType>("note");
   let discardOpen = $state(false);
   let form = $state<Record<string, string>>({});
+  let scrollArea: HTMLDivElement | undefined = $state();
 
   function localNow(): string {
     const now = new Date();
@@ -85,6 +88,15 @@
 
   form = blankForm();
 
+  $effect(() => {
+    if (!active) discardOpen = false;
+  });
+
+  function resetForm() {
+    recordType = "note";
+    form = blankForm();
+    if (scrollArea) scrollArea.scrollTop = 0;
+  }
 
   let title = $derived(
     kind === "notes" && recordType === "manual"
@@ -190,7 +202,7 @@
 
 <div class="entry-page flex h-full min-h-0 flex-col">
   <header
-    class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-7 py-4"
+    class="flex h-[var(--app-header-height)] shrink-0 items-center gap-x-3 border-b border-border px-4"
   >
     <IconButton label={t("library_entry_editor.back_to_conversation")} onclick={onBack}>
       <ArrowLeft size={18} />
@@ -199,19 +211,22 @@
       class="hidden h-6 w-px shrink-0 bg-border min-[720px]:block"
       aria-hidden="true"
     ></span>
-    <div class="min-w-0">
+    <div class="flex min-w-0 items-baseline gap-3">
       <h2
         class="truncate text-[17px] font-semibold leading-snug text-foreground"
       >
         {title}
       </h2>
-      <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+      <p class="hidden truncate text-xs leading-relaxed text-muted-foreground min-[720px]:block">
         {description}
       </p>
     </div>
   </header>
 
-  <div class="min-h-0 flex-1 overflow-y-auto px-7 py-6 scrollbar-gutter-stable">
+  <div
+    class="min-h-0 flex-1 overflow-y-auto px-7 py-6 scrollbar-gutter-stable"
+    bind:this={scrollArea}
+  >
     <div class="mx-auto w-full max-w-215 pb-6">
       {#if kind === "notes"}
         <div class="mb-8 flex flex-wrap items-center gap-3">
@@ -299,17 +314,18 @@
   </div>
 
   <footer
-    class="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-7 py-4"
+    class="flex min-h-9 shrink-0 flex-wrap items-center justify-end gap-1.5 border-t border-border px-1.5"
   >
     <IconButton
+      class="size-7"
       label={t("library_entry_editor.discard_changes")}
       variant="outline"
       onclick={() => (discardOpen = true)}
     >
-      <Trash2 size={18} />
+      <Trash2 size={16} />
     </IconButton>
-    <IconButton label={t("library_entry_editor.save")} variant="default">
-      <FolderCheck size={18} />
+    <IconButton class="size-7" label={t("library_entry_editor.save")} variant="default">
+      <FolderCheck size={16} />
     </IconButton>
   </footer>
 </div>
@@ -334,6 +350,7 @@
         variant="default"
         onclick={() => {
           discardOpen = false;
+          resetForm();
           onBack();
         }}
       >

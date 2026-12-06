@@ -12,6 +12,7 @@
     FileText,
     Bookmark,
     Users,
+    House,
     MessageCircle,
     Plus,
     Settings,
@@ -21,10 +22,12 @@
     onOpenEntry,
     onNavigateChat,
     onSettings,
+    onHome,
   }: {
     onOpenEntry: (id: string) => void;
     onNavigateChat: () => void;
     onSettings: () => void;
+    onHome: () => void;
   } = $props();
 
   const sections = $derived([
@@ -32,28 +35,24 @@
       id: "people",
       title: t("sidebar.people"),
       icon: Users,
-      description: t("sidebar.person_profiles_will_appear_here_when_connected"),
       addLabel: t("library_entry_editor.add_a_profile_entry"),
     },
     {
       id: "diary",
       title: t("sidebar.diary"),
       icon: BookOpen,
-      description: t("sidebar.diary_entries_will_appear_here_when_connected"),
       addLabel: t("library_entry_editor.add_a_diary_entry"),
     },
     {
       id: "notes",
       title: t("library_entry_editor.notes"),
       icon: FileText,
-      description: t("sidebar.notes_will_appear_here_when_connected"),
       addLabel: t("library_entry_editor.add_a_note"),
     },
     {
       id: "saved",
       title: t("sidebar.saved_passages"),
       icon: Bookmark,
-      description: t("sidebar.saved_passages_will_appear_here_when_connected"),
       addLabel: t("library_entry_editor.save_a_passage"),
     },
   ]);
@@ -89,6 +88,16 @@
         size="icon"
         variant="ghost"
         class="icon-button brand-nav-button size-7"
+        onclick={onHome}
+        aria-label={t("app_shell.home")}
+        title={t("app_shell.home")}
+      >
+        <House size={16} strokeWidth={1.6} />
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        class="icon-button brand-nav-button size-7"
         onclick={onNavigateChat}
         aria-label={t("sidebar.conversation_reflection")}
         title={t("sidebar.conversation_reflection")}
@@ -118,7 +127,7 @@
           <Button
             size="icon"
             variant="ghost"
-            class="library-add size-7"
+            class="library-add size-6"
             onclick={() => onOpenEntry(section.id)}
             aria-label={section.addLabel}
             title={section.addLabel}
@@ -133,9 +142,7 @@
           aria-hidden={expandedSection !== section.id}
           style={`opacity: ${Math.min(1, growth.current[index] * 2)};`}
         >
-          <div class="library-panel">
-            <p class="library-placeholder">{section.description}</p>
-          </div>
+          <div class="library-panel"></div>
         </Accordion.Content>
       </Accordion.Item>
     {/each}
@@ -144,12 +151,12 @@
     <Button
       size="icon"
       variant="ghost"
-      class="icon-button sidebar-settings size-8"
+      class="icon-button sidebar-settings size-7"
       onclick={onSettings}
       aria-label={t("settings.settings")}
       title={t("settings.settings")}
     >
-      <Settings size={17} strokeWidth={1.6} />
+      <Settings size={16} strokeWidth={1.6} />
     </Button>
   </div>
 </div>

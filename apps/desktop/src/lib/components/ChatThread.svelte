@@ -7,7 +7,7 @@
     Heart,
     TrendingUp,
   } from "@lucide/svelte";
-  import { tick, type Snippet } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import IconButton from "./IconButton.svelte";
   import type { ChatMessage, PendingConfirmation } from "$lib/types";
   import MessageItem from "./MessageItem.svelte";
@@ -21,6 +21,7 @@
     composer,
     onDecide,
     onPrompt,
+    viewKey,
   }: {
     messages: ChatMessage[];
     pending: PendingConfirmation[];
@@ -29,6 +30,7 @@
     composer?: Snippet;
     onDecide: (approved: boolean) => void;
     onPrompt: (prompt: string) => void;
+    viewKey: string | number;
   } = $props();
 
   const prompts = $derived([
@@ -52,6 +54,50 @@
   let viewport: HTMLElement | undefined = $state();
   let following = $state(true);
   let hasNew = $state(false);
+  let renderKey = $state(untrack(() => viewKey));
+  let contentOpacity = $state(1);
+  let previousRenderKey = untrack(() => renderKey);
+  let previousViewKey = untrack(() => viewKey);
+  let savedScrollTop = 0;
+  let savedMessageCount = 0;
+  let savedLastContent = "";
+  const shownMessages = $derived(renderKey === "chat" ? messages : []);
+  const shownPending = $derived(renderKey === "chat" ? pending : []);
+
+  $effect(() => {
+    if (viewKey === previousViewKey) return;
+    if (previousViewKey === "chat" && viewport) {
+      savedScrollTop = viewport.scrollTop;
+      savedMessageCount = messages.length;
+      savedLastContent = messages.at(-1)?.content ?? "";
+    }
+    previousViewKey = viewKey;
+    if (viewKey === renderKey) return;
+    contentOpacity = 0;
+    const timer = setTimeout(() => {
+      renderKey = viewKey;
+      contentOpacity = 1;
+    }, 180);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    const current = renderKey;
+    if (current === previousRenderKey) return;
+    previousRenderKey = current;
+    if (current !== "chat") return;
+    const unchanged =
+      messages.length === savedMessageCount &&
+      (messages.at(-1)?.content ?? "") === savedLastContent;
+    void tick().then(() => {
+      if (!viewport) return;
+      viewport.scrollTop = unchanged ? savedScrollTop : viewport.scrollHeight;
+      following =
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <
+        UI.chat.followThreshold;
+      if (following) hasNew = false;
+    });
+  });
 
   function scrollChanged() {
     if (!viewport) return;
@@ -81,64 +127,69 @@
 
 <div
   class="thread-region"
-  class:is-empty={messages.length === 0 && pending.length === 0}
-  bind:this={viewport}
-  onscroll={scrollChanged}
+  class:is-empty={shownMessages.length === 0 && shownPending.length === 0}
 >
-  <section class="thread-scroll" aria-label={t("chat_thread.conversation")}>
-    <div class="reading-width thread-content">
-      {#if messages.length === 0}
-        <div class="empty-conversation">
-          <span class="empty-mark" aria-hidden="true">m.</span>
-          <h1>{t("chat_thread.start_with_a_specific_experience")}</h1>
-          <p class="empty-description">
-            {t("chat_thread.what_happened_and_how_did_you_respond")}<br />{t("chat_thread.explore_your_experiences_with_greater_clarity")}
-          </p>
-          <div class="prompt-grid">
-            {#each prompts as prompt}
-              <button
-                class="prompt-card"
-                type="button"
-                onclick={() => onPrompt(prompt.text)}
-                disabled={busy}
-                aria-label={prompt.title}
-              >
-                <prompt.icon size={21} strokeWidth={1.6} aria-hidden="true" />
-                <span class="prompt-label" aria-hidden="true">{prompt.title}</span>
-              </button>
-            {/each}
-          </div>
-          {#if !desktopAvailable}<p class="preview-note">
-              {t("chat_thread.browser_preview_connect_your_materials_and_model_in_the_desktop_app")}
-            </p>{/if}
-        </div>
-      {:else}
-        <div class="message-list">
-          {#each messages as message}
-            <MessageItem {message} />
-          {/each}
-          {#if busy}
-            <div class="working-indicator" role="status">
-              <span class="loading-spinner" aria-hidden="true"></span><span>
-                {t("chat_thread.preparing_a_response")}
-              </span>
+  <section
+    class="thread-scroll"
+    aria-label={t("chat_thread.conversation")}
+    bind:this={viewport}
+    onscroll={scrollChanged}
+  >
+    <div class="reading-width thread-content" style:opacity={contentOpacity}>
+        {#if shownMessages.length === 0}
+          <div class="empty-conversation">
+            <span class="empty-mark" aria-hidden="true">m.</span>
+            <h1>{t("chat_thread.start_with_a_specific_experience")}</h1>
+            <p class="empty-description">
+              {t("chat_thread.what_happened_and_how_did_you_respond")}<br />{t("chat_thread.explore_your_experiences_with_greater_clarity")}
+            </p>
+            <div class="prompt-grid">
+              {#each prompts as prompt}
+                <button
+                  class="prompt-card"
+                  type="button"
+                  onclick={() => onPrompt(prompt.text)}
+                  disabled={busy}
+                  aria-label={prompt.title}
+                >
+                  <prompt.icon size={21} strokeWidth={1.6} aria-hidden="true" />
+                  <span class="prompt-label" aria-hidden="true">{prompt.title}</span>
+                </button>
+              {/each}
             </div>
-          {/if}
-          {#if pending.length > 0}
-            <ConfirmationPanel {pending} {busy} {onDecide} />
-          {/if}
-        </div>
-      {/if}
+            {#if !desktopAvailable}<p class="preview-note">
+                {t("chat_thread.browser_preview_connect_your_materials_and_model_in_the_desktop_app")}
+              </p>{/if}
+          </div>
+        {:else}
+          <div class="message-list">
+            {#each shownMessages as message}
+              <MessageItem {message} />
+            {/each}
+            {#if busy}
+              <div class="working-indicator" role="status">
+                <span class="loading-spinner" aria-hidden="true"></span><span>
+                  {t("chat_thread.preparing_a_response")}
+                </span>
+              </div>
+            {/if}
+            {#if shownPending.length > 0}
+              <ConfirmationPanel pending={shownPending} {busy} {onDecide} />
+            {/if}
+          </div>
+        {/if}
     </div>
   </section>
   {#if composer}
-    <div class="composer-slot">{@render composer()}</div>
-  {/if}
-  {#if hasNew && messages.length > 0}
-    <div class="latest-button">
-      <IconButton label={t("chat_thread.jump_to_latest")} variant="outline" onclick={toLatest}>
-        <ArrowDown size={17} />
-      </IconButton>
+    <div class="composer-slot">
+      {#if hasNew && shownMessages.length > 0}
+        <div class="latest-button">
+          <IconButton label={t("chat_thread.jump_to_latest")} variant="outline" onclick={toLatest}>
+            <ArrowDown size={17} />
+          </IconButton>
+        </div>
+      {/if}
+      {@render composer()}
     </div>
   {/if}
 </div>

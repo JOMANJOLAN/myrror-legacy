@@ -4,7 +4,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { isDesktop } from "$lib/api/desktop";
   import { UI, readUiPreferences, saveUiPreferences } from "$lib/config/ui";
-  import { Database, PanelLeft } from "@lucide/svelte";
+  import { PanelLeft } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import Sidebar from "./Sidebar.svelte";
   import WindowControls from "./WindowControls.svelte";
@@ -14,11 +14,13 @@
     onSettings,
     onOpenEntry,
     onNavigateChat,
+    onHome,
   }: {
     children: Snippet;
     onSettings: () => void;
     onOpenEntry: (id: string) => void;
     onNavigateChat: () => void;
+    onHome: () => void;
   } = $props();
 
   let shuttingDown = $state(false);
@@ -115,17 +117,12 @@
     class="desktop-sidebar"
     class:collapsed
     aria-label={t("app_shell.material_navigation")}
+    aria-hidden={collapsed}
+    inert={collapsed}
   >
     <div class="sidebar-expanded" hidden={collapsed} inert={collapsed}>
-      <Sidebar {onOpenEntry} {onNavigateChat} {onSettings} />
+      <Sidebar {onOpenEntry} {onNavigateChat} {onSettings} {onHome} />
     </div>
-    {#if collapsed}
-      <div class="sidebar-rail" aria-hidden="true">
-        <div class="rail-mark">
-          <Database size={18} strokeWidth={1.6} />
-        </div>
-      </div>
-    {/if}
     {#if !collapsed}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (A focusable WAI-ARIA window splitter supports arrow-key resizing.) -->
       <div

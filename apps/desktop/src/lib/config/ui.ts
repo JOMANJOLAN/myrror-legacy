@@ -3,12 +3,12 @@ export const UI = {
   sidebar: {
     defaultWidth: 248,
     minWidth: 200,
-    collapsedWidth: 52,
+    collapsedWidth: 0,
     maxRatio: 0.5,
     keyboardStep: 16,
     animationMs: 220,
   },
-  editor: { minHeight: 54, maxHeight: 180 },
+  editor: { minHeight: 36, maxHeight: 180 },
   chat: { followThreshold: 100 },
 } as const;
 

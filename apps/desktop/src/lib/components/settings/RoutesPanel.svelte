@@ -95,18 +95,12 @@
           </small>
         </span>
       </button>{/each}
-    {#if !routes.length}<p class="settings-hint">
-        {t("routes_panel.group_models_from_different_providers_for_the_same_purpose")}
-      </p>{/if}
   </aside>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (独立滚动区域需要键盘焦点，以支持方向键和翻页键) -->
   <section class="settings-form" aria-label={t("routes_panel.route_configuration")} tabindex="0">
     {#if current}
       <div class="settings-section-heading">
-        <div>
-          <h2>{t("routes_panel.route_queue")}</h2>
-          <p>{t("routes_panel.targets_are_tried_in_order_with_the_first_as_primary")}</p>
-        </div>
+        <h2>{t("routes_panel.route_queue")}</h2>
         <IconButton label={t("routes_panel.remove_route")} onclick={remove} disabled={saving}>
           <Trash2 size={16} />
         </IconButton>
@@ -214,14 +208,11 @@
             />
           </label>
         </div>
-        <p class="settings-hint">
-          {t("routes_panel.transient_network_errors_timeouts_rate_limits_and_server_errors_can_trigger_fail")}
-        </p>
       </div>
     {:else}<div class="settings-empty">
         <Route size={30} strokeWidth={1.4} />
         <h2>{t("routes_panel.give_your_models_a_backup")}</h2>
-        <p>{t("routes_panel.configure_providers_and_models_then_add_a_named_route")}</p>
+        <p>{t("routes_panel.empty_state_description")}</p>
         <IconButton
           label={t("routes_panel.add_route")}
           onclick={add}

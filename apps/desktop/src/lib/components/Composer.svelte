@@ -55,7 +55,7 @@
       bind:ref={inputEl}
       bind:value
       onkeydown={keydown}
-      rows={2}
+      rows={1}
       placeholder={t("composer.write_about_an_experience_or_a_question_you_are_still_exploring")}
       aria-label={t("composer.enter_a_reflection_message")}
       class="composer-textarea"
@@ -78,7 +78,7 @@
           {#if busy}
             <span class="loading-spinner" aria-hidden="true"></span>
           {:else}
-            <ArrowUp size={16} strokeWidth={2} aria-hidden="true" />
+            <ArrowUp size={13} strokeWidth={2} aria-hidden="true" />
           {/if}
         </Button>
       </div>

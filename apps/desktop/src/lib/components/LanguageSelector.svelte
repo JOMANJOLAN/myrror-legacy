@@ -28,12 +28,16 @@
 </script>
 
 <div class="settings-section-heading">
-  <div><h2>{t("language.title")}</h2><p>{t("language.description")}</p></div>
+  <h2>{t("language.title")}</h2>
 </div>
-<label class="mt-4">
-  {t("language.title")}
+<label class="mt-3">
   <span class="language-select">
-    <select value={language.preference} onchange={change} disabled={disabled || saving}>
+    <select
+      aria-label={t("language.title")}
+      value={language.preference}
+      onchange={change}
+      disabled={disabled || saving}
+    >
       <option value="system">{t("language.system")}</option>
       <option value="zh-CN" lang="zh-CN">简体中文</option>
       <option value="en" lang="en">English</option>

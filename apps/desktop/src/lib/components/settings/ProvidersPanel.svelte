@@ -135,18 +135,12 @@
         </span>
       </button>
     {/each}
-    {#if !providers.length}<p class="settings-hint">
-        {t("providers_panel.add_a_provider_then_configure_its_models")}
-      </p>{/if}
   </aside>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (独立滚动区域需要键盘焦点，以支持方向键和翻页键) -->
   <section class="settings-form" aria-label={t("providers_panel.provider_configuration")} tabindex="0">
     {#if current}
       <div class="settings-section-heading">
-        <div>
-          <h2>{t("providers_panel.provider_configuration")}</h2>
-          <p>{t("providers_panel.models_from_this_provider_share_a_url_and_credentials")}</p>
-        </div>
+        <h2>{t("providers_panel.provider_configuration")}</h2>
         <IconButton label={t("providers_panel.remove_provider")} onclick={remove} disabled={saving}>
           <Trash2 size={16} />
         </IconButton>
@@ -186,9 +180,7 @@
             bind:value={current.baseUrl}
             placeholder="https://api.example.com/v1"
             disabled={saving}
-          /><span class="settings-hint">
-            {t("providers_panel.enter_the_base_url_without_chat_completions")}
-          </span>
+          />
         </label>
         <div>
           <label for="provider-api-key">API Key</label>
@@ -227,9 +219,7 @@
             bind:value={current.apiKeyEnv}
             placeholder={t("providers_panel.for_example_deepseek_api_key_optional")}
             disabled={saving}
-          /><span class="settings-hint">
-            {t("providers_panel.only_this_provider_s_configured_credentials_are_used_a_global_api_key_is_not_inh")}
-          </span>
+          />
         </label>
         <label>
           {t("providers_panel.api_protocol")}
@@ -241,10 +231,7 @@
           </span>
         </label>
         <div class="settings-section-heading mt-3">
-          <div>
-            <h2>{t("providers_panel.models_label")}</h2>
-            <p>{t("providers_panel.model_names_can_change_stable_ids_preserve_route_references")}</p>
-          </div>
+          <h2>{t("providers_panel.models_label")}</h2>
           <IconButton
             label={t("providers_panel.add_provider_model")}
             onclick={() => {
@@ -286,9 +273,7 @@
                   rows={2}
                   use:autoHeight={model.extraBodyText}
                   bind:value={model.extraBodyText}
-                  disabled={saving}></textarea><span class="settings-hint">
-                  {t("providers_panel.group_by_chatcompletionclient_complete_chatcompletionclient_stream")}
-                </span>
+                  disabled={saving}></textarea>
               </label>
             </details>
           </section>
@@ -315,7 +300,7 @@
     {:else}<div class="settings-empty">
         <Server size={30} strokeWidth={1.4} />
         <h2>{t("providers_panel.add_your_provider")}</h2>
-        <p>{t("providers_panel.configure_a_name_url_and_api_key_then_add_the_provider_s_models")}</p>
+        <p>{t("providers_panel.empty_state_description")}</p>
         <IconButton label={t("providers_panel.add_provider")} onclick={add} variant="outline">
           <Plus size={18} />
         </IconButton>

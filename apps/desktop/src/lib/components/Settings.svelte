@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t, message, type UiMessage } from "$lib/i18n/catalog.svelte";
   import { desktopErrorMessage } from "$lib/api/errors";
-  import { onMount } from "svelte";
+  import { onDestroy } from "svelte";
   import {
     ArrowLeft,
     FolderCheck,
@@ -18,7 +18,6 @@
   import { desktop, isDesktop } from "$lib/api/desktop";
   import type {
     UiSettingsSaved,
-    AppStatus,
     ProviderSettingsData,
     GeneralSettingsData,
     RouteConfig,
@@ -30,24 +29,28 @@
   } from "$lib/settings/types";
 
   let {
+    active = true,
     busy = false,
     pendingCount = 0,
-    status = null,
     onBack,
     onSaved,
   }: {
+    active?: boolean;
     busy?: boolean;
     pendingCount?: number;
-    status?: AppStatus | null;
     onBack: () => void;
     onSaved: () => Promise<void>;
   } = $props();
+  let loaded = false;
   const sections = $derived([
     { id: "providers", label: t("providers_panel.providers"), icon: Server },
     { id: "routes", label: t("settings.routes"), icon: Route },
     { id: "general", label: t("settings.general"), icon: SlidersHorizontal },
   ]);
   let section = $state("providers");
+  let renderedSection = $state("providers");
+  let sectionOpacity = $state(1);
+  let sectionTimer: ReturnType<typeof setTimeout> | undefined;
   let snapshot = $state<ProviderSettingsData | null>(null);
   let providers = $state<ProviderDraft[]>([]);
   let routes = $state<RouteDraft[]>([]);
@@ -210,8 +213,32 @@
     if (snapshot?.revision === saved.previousRevision) snapshot.revision = saved.revision;
   }
 
-  onMount(() => {
-    void load();
+  function selectSection(next: string) {
+    if (next === section) return;
+    section = next;
+    if (sectionTimer) clearTimeout(sectionTimer);
+    if (next === renderedSection) {
+      sectionTimer = undefined;
+      sectionOpacity = 1;
+      return;
+    }
+    sectionOpacity = 0;
+    sectionTimer = setTimeout(() => {
+      renderedSection = next;
+      sectionOpacity = 1;
+      sectionTimer = undefined;
+    }, 180);
+  }
+
+  $effect(() => {
+    if (active && !loaded) {
+      loaded = true;
+      void load();
+    }
+  });
+
+  onDestroy(() => {
+    if (sectionTimer) clearTimeout(sectionTimer);
   });
 </script>
 
@@ -220,10 +247,7 @@
     <IconButton label={t("library_entry_editor.back_to_conversation")} onclick={onBack} disabled={saving}>
       <ArrowLeft size={18} />
     </IconButton>
-    <div>
-      <h1>{t("settings.settings")}</h1>
-      <p>{t("settings.manage_providers_models_request_routing_and_app_preferences")}</p>
-    </div>
+    <h1>{t("settings.settings")}</h1>
   </header>
   <div class="settings-body">
     <nav class="settings-navigation" aria-label={t("settings.settings_sections")}>
@@ -233,7 +257,7 @@
             ? "bg-accent text-primary"
             : "text-muted-foreground"}
           aria-pressed={section === item.id}
-          onclick={() => (section = item.id)}
+          onclick={() => selectSection(item.id)}
         >
           <item.icon size={19} strokeWidth={1.6} />
         </IconButton>{/each}
@@ -243,26 +267,28 @@
           {error}
         </p>{/if}
       {#if notice}<p class="settings-feedback" role="status">{notice}</p>{/if}
-      {#if loading}<p class="p-6 text-sm text-muted-foreground">
-          {t("settings.loading_settings")}
-        </p>
-      {:else if section === "providers"}<ProvidersPanel
-          bind:providers
-          bind:routes
-          bind:defaultTarget
-          {saving}
-        />
-      {:else if section === "routes"}<RoutesPanel
-          {providers}
-          bind:routes
-          bind:defaultTarget
-          {saving}
-        />
-      {:else if general}<GeneralPanel bind:value={general} {saving} onUiChanged={uiChanged} />{/if}
+      <div class="settings-panel" style:opacity={sectionOpacity}>
+        {#if loading}<p class="p-6 text-sm text-muted-foreground">
+            {t("settings.loading_settings")}
+          </p>
+        {:else if renderedSection === "providers"}<ProvidersPanel
+            bind:providers
+            bind:routes
+            bind:defaultTarget
+            {saving}
+          />
+        {:else if renderedSection === "routes"}<RoutesPanel
+            {providers}
+            bind:routes
+            bind:defaultTarget
+            {saving}
+          />
+        {:else if general}<GeneralPanel bind:value={general} {saving} onUiChanged={uiChanged} />{/if}
+      </div>
     </div>
   </div>
   <footer class="settings-footer">
-    <div class="min-w-0 flex-1">
+    <div class="flex min-w-0 flex-1 items-center gap-3">
       {#if section !== "general" && providers.length}<label
           class="settings-default"
         >
@@ -272,46 +298,34 @@
               </option>{/each}
           </select>
         </label>{/if}
-      <p class="settings-hint mt-2">
-        {pendingCount > 0
-          ? t("settings.review_pending_tool_approvals_before_saving_settings")
-          : busy
-            ? t("settings.settings_can_be_saved_when_the_conversation_finishes")
-            : section === "general"
-              ? t("settings.query_connection_pool_and_logging_changes_require_a_restart")
-              : t("settings.api_keys_stay_in_local_configuration_saved_keys_are_never_returned_to_the_interf")}
-      </p>
       {#if snapshot?.overrideTarget}<p class="settings-hint">
           {t("settings.target_set_by_environment")}{snapshot.overrideTarget}
         </p>{/if}
-      <details class="settings-diagnostics">
-        <summary>{t("settings.configuration_paths_and_current_status")}</summary>
-        <p>{t("settings.current_target")}{status?.model_id ?? t("settings.not_connected")}</p>
-        {#if snapshot}<p>{t("settings.provider_configuration")}{snapshot.providersPath}</p>
-          <p>{t("settings.application_configuration")}{snapshot.appPath}</p>{/if}
-      </details>
     </div>
-    <div class="flex shrink-0 items-center gap-2">
+    <div class="flex shrink-0 items-center gap-1.5">
       <IconButton
+        class="size-7"
         label={t("settings.reload_settings")}
         onclick={load}
         disabled={loading || saving}
       >
-        <RefreshCw size={17} />
+        <RefreshCw size={16} />
       </IconButton><IconButton
+        class="size-7"
         label={t("settings.cancel_and_return_to_conversation")}
         variant="outline"
         onclick={onBack}
         disabled={saving}
       >
-        <X size={17} />
+        <X size={16} />
       </IconButton><IconButton
+        class="size-7"
         label={saving ? t("settings.saving") : t("settings.save_and_apply_settings")}
         variant="default"
         onclick={save}
         disabled={!canSave}
       >
-        <FolderCheck size={18} />
+        <FolderCheck size={16} />
       </IconButton>
     </div>
   </footer>
@@ -331,17 +345,12 @@
     align-items: center;
     gap: 12px;
     flex-shrink: 0;
-    padding: 18px 24px;
+    padding: 12px 16px;
     border-bottom: 1px solid var(--border);
   }
   h1 {
     font-size: 17px;
     font-weight: 600;
-  }
-  .settings-header p {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--muted-foreground);
   }
   .settings-body {
     display: flex;
@@ -351,13 +360,13 @@
   .settings-navigation {
     transition: width 120ms ease-out;
     display: flex;
-    width: 62px;
+    width: 54px;
     flex-shrink: 0;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     border-right: 1px solid var(--border);
-    padding: 16px 0;
+    padding: 10px 0;
   }
   .settings-content {
     display: flex;
@@ -367,14 +376,24 @@
     flex-direction: column;
     overflow: hidden;
   }
+  .settings-panel {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    transition: opacity 180ms ease;
+  }
   .settings-footer {
     transition: padding 240ms ease, gap 240ms ease;
     display: flex;
     flex-shrink: 0;
     align-items: center;
-    gap: 20px;
+    gap: 6px;
+    min-height: 36px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
     border-top: 1px solid var(--border);
-    padding: 16px 24px;
+    padding: 0 6px;
   }
   .settings-default {
     display: flex;
@@ -383,12 +402,13 @@
     font-size: 12px;
   }
   .settings-default select {
+    height: 28px;
     max-width: 240px;
   }
   .settings-feedback {
     flex-shrink: 0;
-    margin: 16px 20px;
-    padding: 10px 14px;
+    margin: 10px 12px;
+    padding: 8px 12px;
     border-radius: 8px;
     background: var(--muted);
     color: var(--primary);
@@ -396,15 +416,6 @@
   }
   .settings-feedback.error {
     color: var(--destructive);
-  }
-  .settings-diagnostics {
-    margin-top: 8px;
-    color: var(--muted-foreground);
-    font-size: 11px;
-    overflow-wrap: anywhere;
-  }
-  .settings-diagnostics summary {
-    cursor: pointer;
   }
   .settings-page :global(.settings-split) {
     display: grid;
@@ -431,7 +442,7 @@
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     background: var(--muted);
-    padding: 18px 12px;
+    padding: 10px 8px;
   }
   .settings-page :global(.settings-list-heading) {
     display: flex;
@@ -448,10 +459,10 @@
     width: 100%;
     min-width: 0;
     align-items: center;
-    gap: 10px;
-    padding: 11px 10px;
-    border-radius: 8px;
-    margin-bottom: 4px;
+    gap: 8px;
+    padding: 7px 8px;
+    border-radius: 7px;
+    margin-bottom: 2px;
     text-align: left;
   }
   .settings-page :global(.settings-row:hover),
@@ -486,14 +497,14 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: 24px;
+    padding: 16px;
   }
   .settings-page :global(.settings-section-heading) {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    margin-bottom: 22px;
+    gap: 12px;
+    margin-bottom: 12px;
   }
   .settings-page :global(.settings-section-heading h2) {
     font-size: 14px;
@@ -508,7 +519,7 @@
   .settings-page :global(.settings-fields) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: 12px;
   }
   .settings-page :global(label) {
     display: grid;
@@ -529,6 +540,19 @@
     color: var(--foreground);
     font-size: 13px;
     font-weight: 400;
+  }
+  .settings-page :global(.settings-default) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+  .settings-page :global(.settings-default select) {
+    width: auto;
+    min-width: 180px;
+    max-width: 320px;
+    height: 28px;
+    padding: 4px 8px;
   }
   .settings-page :global(textarea) {
     min-height: var(--editor-min-height);
@@ -570,7 +594,8 @@
   }
   .settings-page :global(.settings-empty) {
     display: flex;
-    min-height: 300px;
+    height: 100%;
+    min-height: 160px;
     align-items: center;
     justify-content: center;
     flex-direction: column;
@@ -613,7 +638,7 @@
       grid-template-rows: minmax(100px, 1fr) minmax(0, 3fr);
     }
     .settings-page :global(.settings-row) {
-      padding: 8px 10px;
+      padding: 6px 8px;
     }
   }
   @media (max-width: 540px) {
@@ -621,13 +646,13 @@
       padding: 14px;
     }
     .settings-footer {
-      padding: 14px;
-      align-items: flex-end;
-      gap: 10px;
-      flex-wrap: wrap;
+      padding: 0 6px;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: nowrap;
     }
     .settings-page :global(.settings-form) {
-      padding: 18px;
+      padding: 14px;
     }
     .settings-page :global(.settings-two-columns) {
       grid-template-columns: 1fr;

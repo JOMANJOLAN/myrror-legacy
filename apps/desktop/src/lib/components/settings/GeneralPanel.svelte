@@ -29,7 +29,6 @@
   <div class="settings-section-heading mt-5">
     <div>
       <h2>{t("general_panel.conversation_execution")}</h2>
-      <p>{t("general_panel.step_and_output_limits_can_be_saved_and_applied_while_idle")}</p>
     </div>
   </div>
   <div class="settings-fields">
@@ -59,7 +58,6 @@
     <div class="settings-section-heading mt-5">
       <div>
         <h2>{t("general_panel.queries_and_connection_pools")}</h2>
-        <p>{t("general_panel.the_following_settings_take_effect_after_restarting")}</p>
       </div>
     </div>
     <div class="settings-two-columns">
@@ -140,7 +138,6 @@
         </select>
         <ChevronDown size={16} strokeWidth={1.6} aria-hidden="true" />
       </span>
-      <span class="settings-hint">{t("general_panel.restart_to_apply_logging_changes_rust_log_takes_precedence")}</span>
     </label>
   </div>
 </section>

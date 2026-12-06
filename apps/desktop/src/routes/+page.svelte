@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "$lib/i18n/catalog.svelte";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { AlertCircle, RefreshCw } from "@lucide/svelte";
   import Settings from "$lib/components/Settings.svelte";
   import IconButton from "$lib/components/IconButton.svelte";
@@ -15,12 +15,36 @@
   let chatOpened = $state(false);
   let settingsOpen = $state(false);
   let activeEntry = $state<LibraryEntryKind | null>(null);
-  let entrySession = $state(0);
+  let entryViews = $state<LibraryEntryKind[]>([]);
+  let renderedView = $state("chat");
+  let viewOpacity = $state(1);
+  let previousViewKey = "chat";
+  const viewKey = $derived(
+    settingsOpen ? "settings" : activeEntry ? `entry-${activeEntry}` : "chat",
+  );
+
+  $effect(() => {
+    const target = viewKey;
+    if (target === previousViewKey) return;
+    previousViewKey = target;
+    if (target === untrack(() => renderedView)) {
+      viewOpacity = 1;
+      return;
+    }
+    viewOpacity = 0;
+    const timer = setTimeout(() => {
+      renderedView = target;
+      viewOpacity = 1;
+      if (target === "chat") void focusComposer();
+    }, 180);
+    return () => clearTimeout(timer);
+  });
 
   function openEntry(id: string) {
+    const kind = id as LibraryEntryKind;
     settingsOpen = false;
-    activeEntry = id as LibraryEntryKind;
-    entrySession += 1;
+    activeEntry = kind;
+    if (!entryViews.includes(kind)) entryViews = [...entryViews, kind];
   }
 
   function openSettings() {
@@ -31,7 +55,6 @@
   function closeEditor() {
     activeEntry = null;
     settingsOpen = false;
-    void focusComposer();
   }
 
   async function focusComposer() {
@@ -48,6 +71,12 @@
       await chat.refresh();
     }
     await focusComposer();
+  }
+
+  function goHome() {
+    chatOpened = false;
+    chat.input = "";
+    closeEditor();
   }
 
   async function choosePrompt(prompt: string) {
@@ -69,7 +98,7 @@
 
 {#snippet composerArea()}
   <div class="composer-area" id="chat-composer">
-    {#if chat.pending.length > 0}<p class="composer-notice">
+    {#if chatOpened && chat.pending.length > 0}<p class="composer-notice">
         {t("pagepage.review_the_save_requests_above_before_continuing")}
       </p>{/if}
     <Composer
@@ -90,45 +119,72 @@
   onSettings={openSettings}
   onOpenEntry={openEntry}
   onNavigateChat={openChat}
+  onHome={goHome}
 >
-  {#if settingsOpen}
-    <Settings
-      busy={chat.busy}
-      pendingCount={chat.pending.length}
-      status={chat.status}
-      onBack={closeEditor}
-      onSaved={refreshOpenedChat}
-    />
-  {:else if activeEntry}
-    {#key `${activeEntry}-${entrySession}`}
-      <LibraryEntryEditor kind={activeEntry} onBack={closeEditor} />
-    {/key}
-  {:else}
-    {#if chat.error}
-      <div class="error-banner" role="alert">
-        <AlertCircle size={17} class="shrink-0" />
-        <div>
-          <strong>{t("pagepage.this_operation_could_not_be_completed")}</strong>
-          <p>{chat.error}</p>
+  <div class="main-view" style:opacity={viewOpacity}>
+    <div
+      class="view-slot"
+      class:active={renderedView === "chat"}
+      aria-hidden={renderedView !== "chat"}
+      inert={renderedView !== "chat"}
+    >
+      {#if chat.error}
+        <div class="error-banner" role="alert">
+          <AlertCircle size={17} class="shrink-0" />
+          <div>
+            <strong>{t("pagepage.this_operation_could_not_be_completed")}</strong>
+            <p>{chat.error}</p>
+          </div>
+          <IconButton
+            label={t("pagepage.reconnect")}
+            variant="outline"
+            onclick={chat.refresh}
+            disabled={chat.busy}
+          >
+            <RefreshCw size={17} />
+          </IconButton>
         </div>
-        <IconButton
-          label={t("pagepage.reconnect")}
-          variant="outline"
-          onclick={chat.refresh}
-          disabled={chat.busy}
-        >
-          <RefreshCw size={17} />
-        </IconButton>
+      {/if}
+      <ChatThread
+        messages={chat.messages}
+        pending={chat.pending}
+        desktopAvailable={chat.available}
+        busy={chat.busy}
+        composer={composerArea}
+        onDecide={chat.decide}
+        onPrompt={choosePrompt}
+        viewKey={chatOpened ? "chat" : "home"}
+      />
+    </div>
+
+    <div
+      class="view-slot"
+      class:active={renderedView === "settings"}
+      aria-hidden={renderedView !== "settings"}
+      inert={renderedView !== "settings"}
+    >
+      <Settings
+        active={renderedView === "settings"}
+        busy={chat.busy}
+        pendingCount={chat.pending.length}
+        onBack={closeEditor}
+        onSaved={refreshOpenedChat}
+      />
+    </div>
+
+    {#each entryViews as kind (kind)}
+      <div
+        class="view-slot"
+        class:active={renderedView === `entry-${kind}`}
+        aria-hidden={renderedView !== `entry-${kind}`}
+        inert={renderedView !== `entry-${kind}`}
+      >
+        <LibraryEntryEditor
+          {kind}
+          active={renderedView === `entry-${kind}`}
+          onBack={closeEditor}
+        />
       </div>
-    {/if}
-    <ChatThread
-      messages={chat.messages}
-      pending={chat.pending}
-      desktopAvailable={chat.available}
-      busy={chat.busy}
-      composer={composerArea}
-      onDecide={chat.decide}
-      onPrompt={choosePrompt}
-    />
-  {/if}
+    {/each}
+  </div>
 </AppShell>
