@@ -90,7 +90,7 @@
   }
 
   async function refreshOpenedChat() {
-    if (chatOpened) await chat.refresh();
+    if (chatOpened) await chat.refresh(true);
   }
 </script>
 
@@ -138,8 +138,8 @@
           <IconButton
             label={t("pagepage.reconnect")}
             variant="outline"
-            onclick={chat.refresh}
-            disabled={chat.busy}
+          onclick={() => chat.refresh(true)}
+          disabled={chat.busy}
           >
             <RefreshCw size={17} />
           </IconButton>
@@ -147,6 +147,9 @@
       {/if}
       <ChatThread
         messages={chat.messages}
+        hasOlder={chat.hasOlder}
+        loadingOlder={chat.loadingOlder}
+        onLoadOlder={chat.loadOlder}
         pending={chat.pending}
         desktopAvailable={chat.available}
         busy={chat.busy}

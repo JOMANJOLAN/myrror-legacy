@@ -3,6 +3,17 @@ export type ChatMessage = {
   content: string;
 };
 
+export type HistoryCursor = {
+  created_at: number;
+  row_id: number;
+};
+
+export type ChatHistoryPage = {
+  messages: ChatMessage[];
+  cursor: HistoryCursor | null;
+  has_more: boolean;
+};
+
 export type PendingConfirmation = {
   tool_call_id: string;
   name: string;

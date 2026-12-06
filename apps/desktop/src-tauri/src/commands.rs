@@ -2,9 +2,12 @@
 
 use crate::{
     error::{CommandErrorCode, CommandResult},
-    session::{AppState, AppStatus, ChatMessageView, ChatOutcome, PendingConfirmation},
+    session::{
+        AppState, AppStatus, ChatHistoryPage, ChatMessageView, ChatOutcome, PendingConfirmation,
+    },
 };
 use myrror_agent::ToolConfirmation;
+use myrror_store::ConversationEventCursor;
 use serde::Deserialize;
 use tauri::State;
 
@@ -31,6 +34,24 @@ pub async fn chat_history(state: State<'_, AppState>) -> CommandResult<Vec<ChatM
     let session = state.session().await?;
     let session = session.lock().await;
     Ok(session.history())
+}
+
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "分页读取与待确认快照必须来自同一会话锁"
+)]
+#[tauri::command]
+pub async fn chat_history_page(
+    cursor: Option<ConversationEventCursor>,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> CommandResult<ChatHistoryPage> {
+    let _operation = state.shutdown.operation().await?;
+
+    let session = state.session().await?;
+    let session = session.lock().await;
+    let limit = limit.unwrap_or(20).clamp(1, 100);
+    Ok(session.history_page(cursor, limit).await?)
 }
 
 #[tauri::command]

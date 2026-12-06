@@ -9,7 +9,7 @@ export const UI = {
     animationMs: 220,
   },
   editor: { minHeight: 36, maxHeight: 180 },
-  chat: { followThreshold: 100 },
+  chat: { followThreshold: 100, loadThreshold: 120, pageSize: 20 },
 } as const;
 
 type UiPreferences = { sidebarWidth: number; collapsed: boolean };

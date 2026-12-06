@@ -1,10 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { UI } from "$lib/config/ui";
 import type {
   AppStatus,
   UiSettings,
   UiSettingsSaved,
   ChatMessage,
   ChatOutcome,
+  ChatHistoryPage,
+  HistoryCursor,
   PendingConfirmation,
   ProviderSettingsData,
   ProviderSettingsInput,
@@ -30,14 +33,17 @@ export const desktop = {
   saveProviderSettings(input: ProviderSettingsInput) {
     return invoke<ProviderSettingsData>("save_provider_settings", { input });
   },
+  historyPage(cursor: HistoryCursor | null, limit = UI.chat.pageSize) {
+    return invoke<ChatHistoryPage>("chat_history_page", { cursor, limit });
+  },
   async snapshot() {
     // Keep the displayed history and pending state together.
-    const [status, messages, pending] = await Promise.all([
+    const [status, history, pending] = await Promise.all([
       invoke<AppStatus>("app_status"),
-      invoke<ChatMessage[]>("chat_history"),
+      this.historyPage(null),
       invoke<PendingConfirmation[]>("pending_confirmations"),
     ]);
-    return { status, messages, pending };
+    return { status, history, pending };
   },
   send(input: string) {
     return invoke<ChatOutcome>("chat_send", { input });

@@ -13,9 +13,9 @@ mod ui_settings;
 
 use anyhow::{Context, Result};
 use commands::{
-    app_status, chat_confirm, chat_history, chat_send, general_settings, pending_confirmations,
-    provider_settings, save_general_settings, save_provider_settings, save_ui_settings,
-    ui_settings,
+    app_status, chat_confirm, chat_history, chat_history_page, chat_send, general_settings,
+    pending_confirmations, provider_settings, save_general_settings, save_provider_settings,
+    save_ui_settings, ui_settings,
 };
 use myrror_agent::config::{AppConfig, ConfigPaths, init_logging, load_environment};
 use session::AppState;
@@ -46,6 +46,7 @@ pub fn run() -> Result<()> {
         .invoke_handler(tauri::generate_handler![
             app_status,
             chat_history,
+            chat_history_page,
             pending_confirmations,
             chat_send,
             chat_confirm,

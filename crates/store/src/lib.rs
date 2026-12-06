@@ -20,6 +20,7 @@ pub mod query;
 pub mod records;
 pub mod store;
 
+pub use conversation::{ConversationEventCursor, ConversationEventsPage};
 pub use error::StoreError;
 pub use store::Store;
 

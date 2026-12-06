@@ -12,7 +12,7 @@ use myrror_agent::{
     llm_router::{ProviderRegistry, build_client},
     tools::{builtin_tools, into_toolbox},
 };
-use myrror_store::Store;
+use myrror_store::{ConversationEventCursor, Store};
 use serde::Serialize;
 use std::{
     env,
@@ -36,6 +36,14 @@ pub struct AppStatus {
 pub struct ChatMessageView {
     pub role: String,
     pub content: String,
+}
+
+/// 对话展示层的一页消息与继续向前加载的游标。
+#[derive(Debug, Serialize)]
+pub struct ChatHistoryPage {
+    pub messages: Vec<ChatMessageView>,
+    pub cursor: Option<ConversationEventCursor>,
+    pub has_more: bool,
 }
 
 /// 等待用户决定的工具调用。
@@ -118,6 +126,7 @@ impl AppState {
 pub struct Session {
     agent: Agent,
     conversation: Conversation,
+    conversation_loaded: bool,
     pending: Option<PendingExecution>,
     store: Arc<Store>,
     model_id: String,
@@ -141,16 +150,6 @@ impl Session {
         );
         let agent = build_agent(&config, paths, &registry, &model_id, Arc::clone(&store))?;
 
-        let stored = store
-            .load_conversation_events(CONVERSATION_ID)
-            .await
-            .context("读取对话历史失败")?;
-        let events = stored
-            .iter()
-            .map(|json| serde_json::from_str::<Event>(json))
-            .collect::<Result<Vec<_>, _>>()
-            .context("解析对话历史失败")?;
-
         let restored = store
             .load_pending_execution(CONVERSATION_ID)
             .await
@@ -160,7 +159,8 @@ impl Session {
 
         Ok(Self {
             agent,
-            conversation: Conversation::from_events(CONVERSATION_ID, events),
+            conversation: Conversation::from_events(CONVERSATION_ID, Vec::new()),
+            conversation_loaded: false,
             pending: restored,
             store,
             model_id,
@@ -203,10 +203,57 @@ impl Session {
         message_views(&self.conversation.events, self.pending.as_ref())
     }
 
+    /// 只取一页已提交事件；待确认事件只附在最新一页末尾。
+    pub async fn history_page(
+        &self,
+        cursor: Option<ConversationEventCursor>,
+        limit: usize,
+    ) -> Result<ChatHistoryPage> {
+        let latest = cursor.is_none();
+        let page = self
+            .store
+            .load_conversation_events_page(CONVERSATION_ID, cursor, limit)
+            .await
+            .context("读取对话历史分页失败")?;
+        let events = page
+            .events
+            .iter()
+            .map(|json| serde_json::from_str::<Event>(json))
+            .collect::<Result<Vec<_>, _>>()
+            .context("解析对话历史分页失败")?;
+        let pending = if latest { self.pending.as_ref() } else { None };
+
+        Ok(ChatHistoryPage {
+            messages: message_views(&events, pending),
+            cursor: page.next_cursor,
+            has_more: page.has_more,
+        })
+    }
+
+    async fn ensure_conversation_loaded(&mut self) -> Result<()> {
+        if self.conversation_loaded {
+            return Ok(());
+        }
+        let stored = self
+            .store
+            .load_conversation_events(CONVERSATION_ID)
+            .await
+            .context("读取对话历史失败")?;
+        let events = stored
+            .iter()
+            .map(|json| serde_json::from_str::<Event>(json))
+            .collect::<Result<Vec<_>, _>>()
+            .context("解析对话历史失败")?;
+        self.conversation = Conversation::from_events(CONVERSATION_ID, events);
+        self.conversation_loaded = true;
+        Ok(())
+    }
+
     pub async fn send(&mut self, input: &str) -> Result<ChatOutcome> {
         if self.pending.is_some() {
             bail!(CommandErrorCode::PendingConfirmation);
         }
+        self.ensure_conversation_loaded().await?;
         let outcome = self
             .agent
             .run_turn(&mut self.conversation, input)
@@ -216,6 +263,7 @@ impl Session {
     }
 
     pub async fn confirm(&mut self, decisions: Vec<ToolConfirmation>) -> Result<ChatOutcome> {
+        self.ensure_conversation_loaded().await?;
         let pending = self.pending.take().context("no pending confirmation")?;
         let execution_id = pending.execution_id.clone();
 
@@ -404,6 +452,7 @@ mod tests {
         Session {
             agent,
             conversation: Conversation::new(),
+            conversation_loaded: true,
             pending: None,
             store,
             model_id: "model:p:test".into(),

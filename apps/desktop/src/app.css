@@ -464,7 +464,7 @@
   left: 6px;
   z-index: 4;
   display: flex;
-  width: 16px;
+  width: 20px;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
@@ -475,31 +475,71 @@
 
 .rail-tick {
   position: relative;
-  flex: 0 0 3px;
-  width: 16px;
-  height: 3px;
+  display: grid;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: var(--muted-foreground);
-  opacity: 0.35;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0.7;
   cursor: pointer;
   pointer-events: auto;
-  transition: width 140ms ease, opacity 140ms ease, background-color 140ms ease;
+  transition: color 140ms ease, opacity 140ms ease;
 }
 
 .rail-tick:hover,
 .rail-tick:focus-visible {
-  width: 28px;
+  color: var(--primary);
   opacity: 1;
-  background: var(--primary);
   outline: none;
+}
+
+.rail-icon-scale {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 14px;
+  height: 14px;
+  place-items: center;
+  transform-origin: left center;
+  transition: transform 140ms ease;
+}
+
+.rail-tick:hover .rail-icon-scale,
+.rail-tick:focus-visible .rail-icon-scale {
+  transform: scale(1.4);
+}
+
+.rail-icon {
+  display: grid;
+  place-items: center;
+  transform-origin: center;
+  animation: rail-spin var(--rail-duration) linear infinite;
+}
+
+@keyframes rail-spin {
+  from {
+    transform: rotate(var(--rail-start));
+  }
+  to {
+    transform: rotate(calc(var(--rail-start) + var(--rail-rotation)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-icon {
+    animation: none;
+  }
 }
 
 .rail-tooltip {
   position: absolute;
   top: 50%;
-  left: calc(100% + 8px);
+  left: calc(100% + 12px);
   z-index: 6;
   display: flex;
   max-width: 300px;

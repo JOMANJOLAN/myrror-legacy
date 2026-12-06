@@ -5,9 +5,42 @@
     ArrowDown,
     MessageSquareText,
     Heart,
+    HeartHandshake,
+    HeartPulse,
     TrendingUp,
+    Star,
+    StarHalf,
+    StarPlus,
+    StarMinus,
+    StarOff,
+    StarCheck,
+    Sparkles,
+    WandSparkles,
+    Flower,
+    Flower2,
+    Sun,
+    SunMoon,
+    Sunrise,
+    Sunset,
+    Moon,
+    MoonStar,
+    Gem,
+    Gift,
+    Crown,
+    Flame,
+    FlameKindling,
+    Zap,
+    PartyPopper,
+    Snowflake,
+    Leaf,
+    LeafyGreen,
+    Shell,
+    Balloon,
+    Palette,
   } from "@lucide/svelte";
   import { tick, untrack, type Snippet } from "svelte";
+  import { flip } from "svelte/animate";
+  import { fly } from "svelte/transition";
   import IconButton from "./IconButton.svelte";
   import type { ChatMessage, PendingConfirmation } from "$lib/types";
   import MessageItem from "./MessageItem.svelte";
@@ -15,6 +48,9 @@
 
   let {
     messages,
+    hasOlder = false,
+    loadingOlder = false,
+    onLoadOlder,
     pending,
     desktopAvailable,
     busy,
@@ -24,6 +60,9 @@
     viewKey,
   }: {
     messages: ChatMessage[];
+    hasOlder?: boolean;
+    loadingOlder?: boolean;
+    onLoadOlder?: () => Promise<{ added: number }>;
     pending: PendingConfirmation[];
     desktopAvailable: boolean;
     busy: boolean;
@@ -51,6 +90,50 @@
     },
   ]);
 
+  const railIcons = [
+    Star,
+    Heart,
+    Sparkles,
+    WandSparkles,
+    HeartHandshake,
+    HeartPulse,
+    StarHalf,
+    StarPlus,
+    StarMinus,
+    StarOff,
+    StarCheck,
+    Flower,
+    Flower2,
+    Sun,
+    SunMoon,
+    Sunrise,
+    Sunset,
+    Moon,
+    MoonStar,
+    Gem,
+    Gift,
+    Crown,
+    Flame,
+    FlameKindling,
+    Zap,
+    PartyPopper,
+    Snowflake,
+    Leaf,
+    LeafyGreen,
+    Shell,
+    Balloon,
+    Palette,
+  ];
+
+  function railSeed(value: string) {
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index += 1) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return hash >>> 0;
+  }
+
   let viewport: HTMLElement | undefined = $state();
   let following = $state(true);
   let hasNew = $state(false);
@@ -61,26 +144,41 @@
   let savedScrollTop = 0;
   let savedMessageCount = 0;
   let savedLastContent = "";
+  let olderRequest = false;
+  let preservingScroll = false;
   const shownMessages = $derived(renderKey === "chat" ? messages : []);
   const shownPending = $derived(renderKey === "chat" ? pending : []);
   const railTurns = $derived(
-    shownMessages.reduce<
-      { index: number; question: string; answer: string }[]
-    >((turns, message, index) => {
-      if (message.role === "user") {
-        turns.push({ index, question: message.content, answer: "" });
-      } else {
-        const turn = turns.at(-1);
-        if (turn) {
-          turn.answer = turn.answer
-            ? `${turn.answer}\n${message.content}`
-            : message.content;
-        } else {
-          turns.push({ index, question: "", answer: message.content });
-        }
-      }
-      return turns;
-    }, []),
+    shownMessages
+      .reduce<{ index: number; question: string; answer: string }[]>(
+        (turns, message, index) => {
+          if (message.role === "user") {
+            turns.push({ index, question: message.content, answer: "" });
+          } else {
+            const turn = turns.at(-1);
+            if (turn) {
+              turn.answer = turn.answer
+                ? `${turn.answer}\n${message.content}`
+                : message.content;
+            } else {
+              turns.push({ index, question: "", answer: message.content });
+            }
+          }
+          return turns;
+        },
+        [],
+      )
+      .map((turn) => {
+        const seed = railSeed(`${turn.question}\u0000${turn.answer}`);
+        return {
+          ...turn,
+          key: `${turn.question}\u0000${turn.answer}`,
+          icon: railIcons[seed % railIcons.length] ?? Star,
+          duration: 12 + (seed % 100) / 10,
+          direction: seed & 1 ? 1 : -1,
+          start: (seed >>> 8) % 360,
+        };
+      }),
   );
 
   $effect(() => {
@@ -118,8 +216,32 @@
     });
   });
 
+  async function maybeLoadOlder() {
+    if (!viewport || !onLoadOlder || !hasOlder || olderRequest || loadingOlder) return;
+    olderRequest = true;
+    preservingScroll = true;
+    const beforeHeight = viewport.scrollHeight;
+    const beforeTop = viewport.scrollTop;
+    try {
+      const result = await onLoadOlder();
+      if (result.added > 0) {
+        await tick();
+        if (viewport)
+          viewport.scrollTop = beforeTop + (viewport.scrollHeight - beforeHeight);
+      }
+    } finally {
+      olderRequest = false;
+      preservingScroll = false;
+    }
+  }
+
   function scrollChanged() {
     if (!viewport) return;
+    if (viewport.scrollTop < UI.chat.loadThreshold && hasOlder) {
+      following = false;
+      void maybeLoadOlder();
+      return;
+    }
     following =
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <
       UI.chat.followThreshold;
@@ -150,6 +272,7 @@
     messages;
     pending;
     busy;
+    if (preservingScroll) return;
     void tick().then(() => {
       if (following) toLatest();
       else hasNew = true;
@@ -219,13 +342,25 @@
       aria-label={t("chat_thread.message_navigation")}
       style:opacity={contentOpacity}
     >
-      {#each railTurns as turn (turn.index)}
+      {#each railTurns as turn (turn.key)}
         <button
           type="button"
           class="rail-tick"
+          animate:flip={{ duration: 220 }}
+          in:fly={{ x: -10, duration: 220 }}
           aria-label={`${railPreview(turn.question)} ${railPreview(turn.answer)}`.trim()}
           onclick={() => jumpToMessage(turn.index)}
         >
+          <span class="rail-icon-scale">
+            <span
+              class="rail-icon"
+              style:--rail-duration={`${turn.duration}s`}
+              style:--rail-start={`${turn.start}deg`}
+              style:--rail-rotation={`${turn.direction * 360}deg`}
+            >
+              <turn.icon size={14} strokeWidth={1.8} />
+            </span>
+          </span>
           <span class="rail-tooltip">
             {#if turn.question}<span class="rail-question">{railPreview(turn.question)}</span>{/if}
             {#if turn.answer}<span class="rail-answer">{railPreview(turn.answer)}</span>{/if}
