@@ -30,10 +30,6 @@ pub struct ProviderSettings {
 
     pub current_target: Option<String>,
 
-    pub effective_target: Option<String>,
-
-    pub override_target: Option<String>,
-
     pub providers_path: String,
 
     pub app_path: String,
@@ -51,8 +47,6 @@ pub struct ProviderView {
     pub provider_type: String,
 
     pub base_url: String,
-
-    pub api_key_env: Option<String>,
 
     pub has_api_key: bool,
 
@@ -91,8 +85,6 @@ pub struct ProviderEdit {
     pub base_url: String,
 
     pub api_key: Option<String>,
-
-    pub api_key_env: Option<String>,
 
     #[serde(default)]
     pub clear_api_key: bool,
@@ -135,7 +127,8 @@ impl AppState {
         if let Some(session) = session.as_ref() {
             session.ensure_configurable()?;
         }
-        let config = AppConfig::load(&self.paths).context("读取应用配置失败")?;
+        let config =
+            AppConfig::load(&self.paths).context("Failed to read application configuration")?;
         let path = self.paths.providers_file.clone();
         if input.revision != revision(&self.paths.app_file, &path)? {
             anyhow::bail!(CommandErrorCode::ConfigurationChanged);
@@ -149,10 +142,12 @@ impl AppState {
             routes: input.routes,
             current_target: input.current_target,
         };
-        registry.validate().context("供应商配置校验失败")?;
+        registry
+            .validate()
+            .context("Failed to validate provider configuration")?;
         let target = registry
-            .target_id(std::env::var("MYRROR_TARGET").ok().as_deref())
-            .context("解析当前模型目标失败")?;
+            .target_id()
+            .context("Failed to resolve the current model target")?;
         let candidate = match session.as_ref() {
             Some(session) => Some(build_agent(
                 &config,
@@ -162,12 +157,12 @@ impl AppState {
                 session.store(),
             )?),
             None => {
-                build_client(&registry, &target).context("构建模型客户端失败")?;
+                build_client(&registry, &target).context("Failed to build the model client")?;
                 None
             }
         };
         // 供应商、模型、路由和当前目标位于同一文件，单次原子替换即可完成保存。
-        write_json(&path, &registry).context("保存供应商配置失败")?;
+        write_json(&path, &registry).context("Failed to save provider configuration")?;
         if let (Some(session), Some(agent)) = (session.as_mut(), candidate) {
             session.replace_agent(agent, target);
         }
@@ -180,10 +175,13 @@ pub(crate) async fn ensure_no_saved_pending(paths: &ConfigPaths, config: &AppCon
     if path.exists() {
         let store = myrror_store::Store::open_with_config(&path, &config.database, &config.query)
             .await
-            .context("打开数据库检查待确认执行失败")?;
+            .context("Failed to open the database to check pending executions")?;
         let pending = store.load_pending_execution(CONVERSATION_ID).await;
         store.close().await;
-        if pending.context("检查待确认执行失败")?.is_some() {
+        if pending
+            .context("Failed to check pending executions")?
+            .is_some()
+        {
             anyhow::bail!(CommandErrorCode::PendingConfirmation);
         }
     }
@@ -192,17 +190,18 @@ pub(crate) async fn ensure_no_saved_pending(paths: &ConfigPaths, config: &AppCon
 
 pub(crate) fn read_registry(path: &Path) -> Result<ProviderRegistry> {
     match fs::read_to_string(path) {
-        Ok(text) => ProviderRegistry::from_json(&text).context("解析供应商配置失败"),
+        Ok(text) => {
+            ProviderRegistry::from_json(&text).context("Failed to parse provider configuration")
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(ProviderRegistry::default()),
-        Err(err) => Err(err).context("读取供应商配置失败"),
+        Err(err) => Err(err).context("Failed to read provider configuration"),
     }
 }
 
 fn read_settings(paths: &ConfigPaths) -> Result<ProviderSettings> {
-    AppConfig::load(paths).context("读取应用配置失败")?;
+    AppConfig::load(paths).context("Failed to read application configuration")?;
     let path = paths.providers_file.clone();
     let registry = read_registry(&path)?;
-    let override_target = std::env::var("MYRROR_TARGET").ok();
     let mut providers = registry
         .providers
         .values()
@@ -211,7 +210,6 @@ fn read_settings(paths: &ConfigPaths) -> Result<ProviderSettings> {
             name: provider.name.clone(),
             provider_type: provider.provider_type.clone(),
             base_url: provider.base_url.clone(),
-            api_key_env: provider.api_key_env.clone(),
             has_api_key: provider.api_key.as_ref().is_some_and(|key| !key.is_empty()),
             protocol: provider.protocol,
             models: provider.models.clone(),
@@ -224,9 +222,7 @@ fn read_settings(paths: &ConfigPaths) -> Result<ProviderSettings> {
     Ok(ProviderSettings {
         providers,
         targets: registry.targets(),
-        current_target: registry.target_id(None).ok(),
-        effective_target: registry.target_id(override_target.as_deref()).ok(),
-        override_target,
+        current_target: registry.target_id().ok(),
         routes: registry.routes,
         providers_path: path.display().to_string(),
         app_path: paths.app_file.display().to_string(),
@@ -254,22 +250,6 @@ fn merge_providers(
             anyhow::bail!(CommandErrorCode::DuplicateProviderId);
         }
         let origin = previous.providers.get(&edit.id);
-        let api_key_env = nonempty(edit.api_key_env);
-        if let Some(origin) = origin
-            && reqwest::Url::parse(&origin.base_url)
-                .ok()
-                .map(|url| url.origin())
-                != reqwest::Url::parse(&edit.base_url)
-                    .ok()
-                    .map(|url| url.origin())
-            && origin
-                .api_key_env
-                .as_ref()
-                .is_some_and(|env| !env.is_empty() && api_key_env.as_ref() == Some(env))
-        {
-            anyhow::bail!(CommandErrorCode::CredentialEnvironmentChanged);
-        }
-
         let replacement = nonempty(edit.api_key);
         if replacement.is_some() && edit.clear_api_key {
             anyhow::bail!(CommandErrorCode::ConflictingKeyChanges);
@@ -300,7 +280,6 @@ fn merge_providers(
                 provider_type: edit.provider_type.trim().to_owned(),
                 base_url: edit.base_url.trim().to_owned(),
                 api_key,
-                api_key_env,
                 protocol: edit.protocol,
                 models: edit.models,
                 website_url: nonempty(edit.website_url),
@@ -317,7 +296,9 @@ pub(crate) fn revision(app: &Path, providers: &Path) -> Result<String> {
         match fs::read(path) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err).with_context(|| format!("读取配置版本失败：{}", path.display())),
+            Err(err) => Err(err).with_context(|| {
+                format!("Failed to read configuration revision: {}", path.display())
+            }),
         }
     }
     let mut hash = DefaultHasher::new();
@@ -336,7 +317,7 @@ mod tests {
     }
     fn edit(key: Option<&str>, clear: bool) -> ProviderEdit {
         serde_json::from_value(json!({"id":"p","name":"Test","providerType":"custom","baseUrl":"https://example.test/v1",
-            "apiKey":key,"apiKeyEnv":null,"clearApiKey":clear,"protocol":"chat_completions",
+            "apiKey":key,"clearApiKey":clear,"protocol":"chat_completions",
             "models":[{"id":"m","model":"remote"}],"websiteUrl":null,"notes":null})).unwrap()
     }
     #[test]
@@ -371,21 +352,6 @@ mod tests {
         moved.base_url = "https://another.example/v1".into();
         assert!(merge_providers(vec![moved], &previous).is_err());
     }
-    #[test]
-    fn changing_origin_does_not_inherit_an_environment_credential() {
-        let mut previous = registry();
-        let provider = previous.providers.get_mut("p").unwrap();
-        provider.api_key = None;
-        provider.api_key_env = Some("OLD_PROVIDER_KEY".into());
-        let mut moved = edit(None, true);
-        moved.base_url = "https://another.example/v1".into();
-        moved.api_key_env = Some("OLD_PROVIDER_KEY".into());
-        assert!(merge_providers(vec![moved], &previous).is_err());
-        let mut cleared = edit(None, true);
-        cleared.base_url = "https://another.example/v1".into();
-        assert!(merge_providers(vec![cleared], &previous).is_ok());
-    }
-
     #[tokio::test]
     async fn first_provider_save_round_trips_models_routes_and_hides_keys() {
         let root = std::env::temp_dir().join(format!("myrror-provider-{}", std::process::id()));
@@ -445,4 +411,23 @@ mod tests {
         );
         fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn provider_save_ignores_environment_target() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "settings::tests::first_provider_save_round_trips_models_routes_and_hides_keys",
+        ])
+        .env("MYRROR_TARGET", "model:missing:missing")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

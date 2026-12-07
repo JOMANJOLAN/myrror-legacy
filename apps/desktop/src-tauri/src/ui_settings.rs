@@ -21,7 +21,7 @@ pub struct UiSettingsSaved {
 impl AppState {
     pub async fn ui_settings(&self) -> Result<UiSettings> {
         let _guard = self.settings_lock.lock().await;
-        let config = AppConfig::load(&self.paths).context("读取界面设置失败")?;
+        let config = AppConfig::load(&self.paths).context("Failed to read UI settings")?;
         Ok(UiSettings {
             locale: config.ui.locale,
         })
@@ -30,10 +30,10 @@ impl AppState {
     pub async fn save_ui_settings(&self, input: UiSettings) -> Result<UiSettingsSaved> {
         let _guard = self.settings_lock.lock().await;
         // 先读取最新配置，仅更新 UI 字段，不用旧快照覆盖其他设置。
-        let mut config = AppConfig::load(&self.paths).context("读取界面设置失败")?;
+        let mut config = AppConfig::load(&self.paths).context("Failed to read UI settings")?;
         let previous_revision = revision(&self.paths.app_file, &self.paths.providers_file)?;
         config.ui.locale = input.locale;
-        write_json(&self.paths.app_file, &config).context("保存界面设置失败")?;
+        write_json(&self.paths.app_file, &config).context("Failed to save UI settings")?;
         Ok(UiSettingsSaved {
             locale: config.ui.locale,
             previous_revision,

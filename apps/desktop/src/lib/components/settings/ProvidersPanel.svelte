@@ -62,7 +62,6 @@
         name,
         providerType: "custom",
         baseUrl: "",
-        apiKeyEnv: "",
         hasApiKey: false,
         apiKey: "",
         clearApiKey: false,
@@ -193,7 +192,7 @@
               bind:value={current.apiKey}
               placeholder={current.hasApiKey
                 ? t("providers_panel.saved_leave_blank_to_keep")
-                : t("providers_panel.enter_an_api_key_or_specify_an_environment_variable")}
+                : t("providers_panel.enter_an_api_key")}
               disabled={saving || current.clearApiKey}
             /><IconButton
               label={showKey ? t("providers_panel.hide_new_key") : t("providers_panel.show_new_key")}
@@ -214,13 +213,6 @@
               disabled={saving}
             />{t("providers_panel.clear_this_provider_s_saved_api_key")}
           </label>{/if}
-        <label>
-          {t("providers_panel.api_key_environment_variable")}<input
-            bind:value={current.apiKeyEnv}
-            placeholder={t("providers_panel.for_example_deepseek_api_key_optional")}
-            disabled={saving}
-          />
-        </label>
         <label>
           {t("providers_panel.api_protocol")}
           <span class="provider-select">

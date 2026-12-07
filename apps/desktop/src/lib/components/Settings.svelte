@@ -153,7 +153,6 @@
           name: provider.name,
           providerType: provider.providerType,
           baseUrl: provider.baseUrl,
-          apiKeyEnv: provider.apiKeyEnv || null,
           apiKey: provider.apiKey || null,
           clearApiKey: provider.clearApiKey,
           protocol: provider.protocol,
@@ -298,9 +297,7 @@
               </option>{/each}
           </select>
         </label>{/if}
-      {#if snapshot?.overrideTarget}<p class="settings-hint">
-          {t("settings.target_set_by_environment")}{snapshot.overrideTarget}
-        </p>{/if}
+
     </div>
     <div class="flex shrink-0 items-center gap-1.5">
       <IconButton

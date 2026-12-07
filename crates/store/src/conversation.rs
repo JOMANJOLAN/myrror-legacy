@@ -158,7 +158,11 @@ impl Store {
                 created_at: *created_at,
                 row_id: *row_id,
             });
-        let mut events: Vec<String> = page.iter().map(|(_, _, json)| json.clone()).collect();
+
+        let mut events = page
+            .iter()
+            .map(|(_, _, json)| json.clone())
+            .collect::<Vec<_>>();
         events.reverse();
 
         Ok(ConversationEventsPage {

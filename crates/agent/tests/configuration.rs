@@ -109,22 +109,6 @@ fn json_cannot_override_environment_paths() {
 }
 
 #[test]
-fn save_targets_must_use_distinct_paths() {
-    let mut paths = paths();
-    paths.providers_file = paths.app_file.clone();
-
-    assert!(AppConfig::load(&paths).is_err());
-
-    paths.providers_file = paths.app_file.with_extension("providers.json");
-    paths.database_file = paths.providers_file.clone();
-
-    assert!(AppConfig::load(&paths).is_err());
-    assert!(!paths.app_file.exists());
-
-    remove_fixture(&paths);
-}
-
-#[test]
 fn ui_locale_is_independent_and_rejects_unknown_values() {
     let paths = paths();
     fs::write(

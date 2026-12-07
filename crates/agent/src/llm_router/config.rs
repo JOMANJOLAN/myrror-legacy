@@ -3,7 +3,7 @@
 //! 例如 providers["deepseek"].models 中 id="flash"、model="deepseek-flash"：
 //! model:deepseek:flash 是应用内的稳定选择键，真正发给 API 的名称是 deepseek-flash。
 //! route:daily 则先找到 daily 路由，再按它的 targets 选择具体模型；resolve_model 不解析路由。
-//! JSON 使用 camelCase（如 baseUrl / apiKeyEnv），Serde 转为 Rust 的 snake_case 字段。
+//! JSON 使用 camelCase（如 baseUrl / apiKey），Serde 转为 Rust 的 snake_case 字段。
 
 use super::RouteConfig;
 use crate::AgentError;
@@ -50,9 +50,6 @@ pub struct Provider {
 
     #[serde(default)]
     pub api_key: Option<String>,
-
-    #[serde(default)]
-    pub api_key_env: Option<String>,
 
     #[serde(default)]
     pub protocol: Protocol,
@@ -158,13 +155,16 @@ impl ProviderRegistry {
         targets
     }
 
-    pub fn target_id(&self, override_id: Option<&str>) -> Result<String, AgentError> {
-        let key = override_id
-            .map(str::to_owned)
-            .or_else(|| self.current_target.clone())
+    /// 从持久化的当前目标选择模型；未指定时使用配置中的首个可用目标。
+    pub fn target_id(&self) -> Result<String, AgentError> {
+        let key = self
+            .current_target
+            .clone()
             .or_else(|| self.targets().first().map(|target| target.key.clone()))
             .ok_or_else(|| {
-                AgentError::Config("尚未配置供应商，请打开设置添加供应商与模型。".into())
+                AgentError::Config(
+                    "No providers configured; add a provider and model in settings.".into(),
+                )
             })?;
 
         if !self.contains_target(&key) {

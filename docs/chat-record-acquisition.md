@@ -307,3 +307,20 @@ QQ 与微信使用独立 Collector、消息构造函数、Rust JSON 入口和 St
 两个 CLI 的名称和参数保持不变，但内部已明确分为两步：DevQqExtractor / DevWeChatExtractor 读取本工具链准备的 JSON，返回 common 中各自的规范化资料；入口随后调用 Store::import_qq / import_wechat。import 本身不连接或写入应用数据库，也不负责去重。
 
 现有工具链的 protobuf/XML 解析仍由 Python 与原工具完成；恢复 trait 不意味着已重新实现一套 Rust SQLCipher/源库解析。dev 表示当前工具来源约定，不是 debug 编译开关。其他工具即使输出格式不同，也应在自己的 Extractor 中完成转换，对外仍返回本平台 common 数据。职责见 [crate 边界](crate-boundaries.md)。
+
+## QQ 字段来源与验证边界（2026-12-07）
+
+| 字段 | 当前来源及保留方式 | 限制 |
+| --- | --- | --- |
+| 发送者 UID / QQ 号 | 40020 / 40033 | QQ 号只能保留源库提供的值 |
+| 私聊对象 | 40021 / 40030 | 与当前消息发送者分开处理 |
+| 群昵称 | group_msg_table.40093 → qq_users.nickname | 消息快照中的名称，不代表当前实时资料 |
+| 群名片 | group_msg_table.40090 → qq_chat_members.card | 按群和成员保存，不跨群覆盖 |
+| 私聊显示名 | c2c_msg_table.40093 → 消息 sender_name | 源工具说明为昵称/备注，不能可靠区分；不直接写入用户 nickname 或联系人 remark |
+| 好友备注 | 模型与表支持，当前准备脚本没有独立可靠来源 | 不能用群名片或私聊混合显示名猜测补齐 |
+| 本人 UID / QQ 号 | 私有源配置 owner_uid / owner_uin | 使用发出消息方向证据校验；不是自动发现账号 |
+| 头像 | 模型与表支持二进制 | 当前 QQ 消息库流程不提供可靠头像来源 |
+
+来源依据是仓库附带工具的 c2c_msg_table/summary.md、group_msg_table/40090.md、40093.md 与 prepare-chats.py。逆向工具的字段结论有版本边界；尤其私聊 40093 的混合语义不等于“可分别提取昵称和备注”。
+
+`python scripts/test-prepare-chats.py` 的虚构源库用例调用真实准备入口，覆盖本人身份校验、群昵称、同一成员在不同群的名片及备注缺失边界。测试替换正文解码器，不需要真实聊天资料、密钥、QQ 客户端或 protobuf 工具环境；它验证身份映射，不能替代真实版本的解密与正文兼容验收。本轮未重新获取私人聊天记录。

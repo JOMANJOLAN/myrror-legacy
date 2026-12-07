@@ -45,7 +45,8 @@ impl AppState {
     }
 
     fn read_general_settings(&self) -> Result<GeneralSettings> {
-        let config = AppConfig::load(&self.paths).context("读取应用配置失败")?;
+        let config =
+            AppConfig::load(&self.paths).context("Failed to read application configuration")?;
         Ok(GeneralSettings {
             max_steps: config.agent.max_steps,
             max_output_tokens: config.agent.max_output_tokens,
@@ -79,7 +80,8 @@ impl AppState {
         if let Some(session) = session.as_ref() {
             session.ensure_configurable()?;
         }
-        let mut config = AppConfig::load(&self.paths).context("读取应用配置失败")?;
+        let mut config =
+            AppConfig::load(&self.paths).context("Failed to read application configuration")?;
         let providers_path = self.paths.providers_file.clone();
         if input.revision != revision(&self.paths.app_file, &providers_path)? {
             bail!(CommandErrorCode::ConfigurationChanged);
@@ -88,7 +90,7 @@ impl AppState {
             ensure_no_saved_pending(&self.paths, &config).await?;
         }
         let before = serde_json::to_value((&config.database, &config.query, &config.logging))
-            .context("序列化运行设置失败")?;
+            .context("Failed to serialize runtime settings")?;
         config.agent.max_steps = input.max_steps;
         config.agent.max_output_tokens = input.max_output_tokens;
         config.logging.filter = input.log_filter;
@@ -99,10 +101,12 @@ impl AppState {
         config.database.write_pool.max_connections = input.write_connections;
         config.database.query_pool.acquire_timeout_ms = input.acquire_timeout_ms;
         config.database.query_pool.busy_timeout_ms = input.busy_timeout_ms;
-        config.validate().context("运行设置校验失败")?;
+        config
+            .validate()
+            .context("Failed to validate runtime settings")?;
         let changed = before
             != serde_json::to_value((&config.database, &config.query, &config.logging))
-                .context("序列化运行设置失败")?;
+                .context("Failed to serialize runtime settings")?;
         let candidate = if let Some(session) = session.as_ref() {
             let registry = read_registry(&providers_path)?;
             let id = session.status().model_id;
@@ -113,7 +117,8 @@ impl AppState {
         } else {
             None
         };
-        write_json(&self.paths.app_file, &config).context("保存应用配置失败")?;
+        write_json(&self.paths.app_file, &config)
+            .context("Failed to save application configuration")?;
         if let (Some(session), Some((agent, id))) = (session.as_mut(), candidate) {
             session.replace_agent(agent, id);
         }

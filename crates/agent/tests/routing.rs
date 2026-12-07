@@ -136,20 +136,20 @@ fn provider_schema_rejects_old_formats_and_uses_stable_model_references() {
     registry.providers.get_mut("p").unwrap().name = "Renamed".into();
     registry.validate().unwrap();
     assert_eq!(registry.routes["d"].targets, ["model:p:m"]);
-    assert_eq!(registry.target_id(None).unwrap(), "route:d");
+    assert_eq!(registry.target_id().unwrap(), "route:d");
     registry.routes.get_mut("d").unwrap().targets[0] = "model:missing:m".into();
     assert!(registry.validate().is_err());
 }
 
 #[test]
-fn disabled_failover_does_not_build_unused_backup_credentials() {
+fn invalid_stored_backup_credentials_are_rejected_even_without_failover() {
     let registry = ProviderRegistry::from_json(r#"{
         "providers":{
             "p":{"id":"p","name":"Primary","providerType":"custom","baseUrl":"https://example.test/v1","models":[{"id":"m","model":"remote"}]},
-            "b":{"id":"b","name":"Backup","providerType":"custom","baseUrl":"https://backup.test/v1","apiKeyEnv":"MYRROR_TEST_MISSING_BACKUP_KEY_91D26","models":[{"id":"m","model":"remote"}]}},
+            "b":{"id":"b","name":"Backup","providerType":"custom","baseUrl":"https://backup.test/v1","apiKey":"invalid\nkey","models":[{"id":"m","model":"remote"}]}},
         "routes":{"d":{"name":"Daily","targets":["model:p:m","model:b:m"],"failover":false}}
     }"#).unwrap();
-    assert!(agent::llm_router::build_client(&registry, "route:d").is_ok());
+    assert!(agent::llm_router::build_client(&registry, "route:d").is_err());
 }
 
 struct PendingModel;

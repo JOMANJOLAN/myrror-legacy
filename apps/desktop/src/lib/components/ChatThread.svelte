@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n/catalog.svelte";
   import { UI } from "$lib/config/ui";
+  import { buildRailTurns } from "$lib/chat/rail-turns";
   import {
     ArrowDown,
     MessageSquareText,
@@ -48,6 +49,7 @@
 
   let {
     messages,
+    active = true,
     hasOlder = false,
     loadingOlder = false,
     onLoadOlder,
@@ -60,9 +62,10 @@
     viewKey,
   }: {
     messages: ChatMessage[];
+    active?: boolean;
     hasOlder?: boolean;
     loadingOlder?: boolean;
-    onLoadOlder?: () => Promise<{ added: number }>;
+    onLoadOlder?: (beforePrepend?: () => void) => Promise<{ added: number; failed?: boolean }>;
     pending: PendingConfirmation[];
     desktopAvailable: boolean;
     busy: boolean;
@@ -146,33 +149,16 @@
   let savedLastContent = "";
   let olderRequest = false;
   let preservingScroll = false;
+  let olderFailed = $state(false);
+  let failedMessages: ChatMessage[] | undefined;
   const shownMessages = $derived(renderKey === "chat" ? messages : []);
   const shownPending = $derived(renderKey === "chat" ? pending : []);
   const railTurns = $derived(
-    shownMessages
-      .reduce<{ index: number; question: string; answer: string }[]>(
-        (turns, message, index) => {
-          if (message.role === "user") {
-            turns.push({ index, question: message.content, answer: "" });
-          } else {
-            const turn = turns.at(-1);
-            if (turn) {
-              turn.answer = turn.answer
-                ? `${turn.answer}\n${message.content}`
-                : message.content;
-            } else {
-              turns.push({ index, question: "", answer: message.content });
-            }
-          }
-          return turns;
-        },
-        [],
-      )
+    buildRailTurns(shownMessages)
       .map((turn) => {
         const seed = railSeed(`${turn.question}\u0000${turn.answer}`);
         return {
           ...turn,
-          key: `${turn.question}\u0000${turn.answer}`,
           icon: railIcons[seed % railIcons.length] ?? Star,
           duration: 12 + (seed % 100) / 10,
           direction: seed & 1 ? 1 : -1,
@@ -207,7 +193,7 @@
       messages.length === savedMessageCount &&
       (messages.at(-1)?.content ?? "") === savedLastContent;
     void tick().then(() => {
-      if (!viewport) return;
+      if (!active || !viewport) return;
       viewport.scrollTop = unchanged ? savedScrollTop : viewport.scrollHeight;
       following =
         viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <
@@ -217,17 +203,24 @@
   });
 
   async function maybeLoadOlder() {
-    if (!viewport || !onLoadOlder || !hasOlder || olderRequest || loadingOlder) return;
+    if (!active || !viewport || !onLoadOlder || !hasOlder || olderRequest || loadingOlder || busy
+      || viewKey !== "chat" || renderKey !== "chat") return;
     olderRequest = true;
     preservingScroll = true;
-    const beforeHeight = viewport.scrollHeight;
-    const beforeTop = viewport.scrollTop;
+    let anchor: { top: number; height: number } | undefined;
     try {
-      const result = await onLoadOlder();
+      const result = await onLoadOlder(() => {
+        // Network latency must not rewind scrolling or a rail jump made while waiting.
+        if (active && viewport && viewKey === "chat" && renderKey === "chat") {
+          anchor = { top: viewport.scrollTop, height: viewport.scrollHeight };
+        }
+      });
+      olderFailed = result.failed ?? false;
+      if (olderFailed) failedMessages = shownMessages;
       if (result.added > 0) {
         await tick();
-        if (viewport)
-          viewport.scrollTop = beforeTop + (viewport.scrollHeight - beforeHeight);
+        if (active && viewport && anchor && viewKey === "chat" && renderKey === "chat")
+          viewport.scrollTop = anchor.top + (viewport.scrollHeight - anchor.height);
       }
     } finally {
       olderRequest = false;
@@ -235,8 +228,21 @@
     }
   }
 
+  $effect(() => {
+    // A successful reconnect replaces the snapshot and allows short-page loading again.
+    if (olderFailed && shownMessages !== failedMessages) olderFailed = false;
+    const count = shownMessages.length;
+    if (!active || viewKey !== "chat" || renderKey !== "chat" || !hasOlder || loadingOlder || busy || olderFailed) return;
+    void tick().then(() => {
+      // Short/empty pages cannot produce a scroll event; fill the viewport first.
+      if (active && viewKey === "chat" && renderKey === "chat" && viewport && viewport.scrollHeight <= viewport.clientHeight && shownMessages.length === count)
+        void maybeLoadOlder();
+    });
+  });
+
   function scrollChanged() {
-    if (!viewport) return;
+    if (!active || !viewport || viewKey !== "chat" || renderKey !== "chat") return;
+    if (!olderRequest) olderFailed = false;
     if (viewport.scrollTop < UI.chat.loadThreshold && hasOlder) {
       following = false;
       void maybeLoadOlder();
@@ -272,8 +278,9 @@
     messages;
     pending;
     busy;
-    if (preservingScroll) return;
+    if (!active || preservingScroll) return;
     void tick().then(() => {
+      if (!active) return;
       if (following) toLatest();
       else hasNew = true;
     });

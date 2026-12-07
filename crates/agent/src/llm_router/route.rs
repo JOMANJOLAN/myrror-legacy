@@ -203,8 +203,10 @@ fn retryable(error: &AgentError) -> bool {
             error.is_connect() || error.is_timeout() || error.is_body()
         }
         AgentError::Llm(LlmError::OpenAIError(OpenAIError::ApiError(error))) => {
-            let status = error.status_code.as_u16();
-            status == 408 || status == 429 || (500..=599).contains(&status)
+            let status = error.status_code;
+            status == reqwest::StatusCode::REQUEST_TIMEOUT
+                || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                || status.is_server_error()
         }
         _ => false,
     }

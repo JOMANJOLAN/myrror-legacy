@@ -14,10 +14,7 @@ use myrror_agent::{
 };
 use myrror_store::{ConversationEventCursor, Store};
 use serde::Serialize;
-use std::{
-    env,
-    sync::{Arc, atomic::AtomicBool},
-};
+use std::sync::{Arc, atomic::AtomicBool};
 use tokio::sync::{Mutex, OnceCell};
 
 pub(crate) const CONVERSATION_ID: &str = "main";
@@ -135,25 +132,24 @@ pub struct Session {
 
 impl Session {
     async fn open(paths: &ConfigPaths) -> Result<Self> {
-        let config = AppConfig::load(paths).context("读取应用配置失败")?;
-        let registry =
-            ProviderRegistry::from_file(&paths.providers_file).context("读取供应商配置失败")?;
-        let model_override = env::var("MYRROR_TARGET").ok();
+        let config = AppConfig::load(paths).context("Failed to read application configuration")?;
+        let registry = ProviderRegistry::from_file(&paths.providers_file)
+            .context("Failed to read provider configuration")?;
         let model_id = registry
-            .target_id(model_override.as_deref())
-            .context("解析当前模型目标失败")?;
+            .target_id()
+            .context("Failed to resolve the current model target")?;
         let db_path = paths.database_file.to_string_lossy().into_owned();
         let store = Arc::new(
             Store::open_with_config(&db_path, &config.database, &config.query)
                 .await
-                .context("打开会话数据库失败")?,
+                .context("Failed to open the conversation database")?,
         );
         let agent = build_agent(&config, paths, &registry, &model_id, Arc::clone(&store))?;
 
         let restored = store
             .load_pending_execution(CONVERSATION_ID)
             .await
-            .context("读取待确认执行失败")?
+            .context("Failed to read pending execution")?
             .and_then(|(_, payload)| serde_json::from_str::<PendingExecution>(&payload).ok())
             .filter(|context| !context.pending_tool_calls.is_empty());
 
@@ -214,13 +210,13 @@ impl Session {
             .store
             .load_conversation_events_page(CONVERSATION_ID, cursor, limit)
             .await
-            .context("读取对话历史分页失败")?;
+            .context("Failed to read conversation history page")?;
         let events = page
             .events
             .iter()
             .map(|json| serde_json::from_str::<Event>(json))
             .collect::<Result<Vec<_>, _>>()
-            .context("解析对话历史分页失败")?;
+            .context("Failed to parse conversation history page")?;
         let pending = if latest { self.pending.as_ref() } else { None };
 
         Ok(ChatHistoryPage {
@@ -238,12 +234,12 @@ impl Session {
             .store
             .load_conversation_events(CONVERSATION_ID)
             .await
-            .context("读取对话历史失败")?;
+            .context("Failed to read conversation history")?;
         let events = stored
             .iter()
             .map(|json| serde_json::from_str::<Event>(json))
             .collect::<Result<Vec<_>, _>>()
-            .context("解析对话历史失败")?;
+            .context("Failed to parse conversation history")?;
         self.conversation = Conversation::from_events(CONVERSATION_ID, events);
         self.conversation_loaded = true;
         Ok(())
@@ -258,7 +254,7 @@ impl Session {
             .agent
             .run_turn(&mut self.conversation, input)
             .await
-            .context("执行对话失败")?;
+            .context("Failed to execute conversation")?;
         Ok(self.settle(outcome))
     }
 
@@ -273,7 +269,7 @@ impl Session {
             Ok(claimed) => claimed,
             Err(err) => {
                 self.pending = Some(pending);
-                return Err(err).context("领取待确认执行失败");
+                return Err(err).context("Failed to claim pending execution");
             }
         };
         if !claimed {
@@ -291,10 +287,10 @@ impl Session {
                 let cleanup = self.store.delete_execution(&execution_id).await;
                 let err = anyhow::Error::new(err);
                 return Err(match cleanup {
-                    Ok(()) => err.context("执行已终止，请重新发起对话。"),
-                    Err(cleanup_err) => err
-                        .context(cleanup_err)
-                        .context("执行失败，清理执行状态也失败，请重新加载。"),
+                    Ok(()) => err.context("The execution was terminated; start a new turn."),
+                    Err(cleanup_err) => err.context(cleanup_err).context(
+                        "Execution and execution-state cleanup failed; reload the application.",
+                    ),
                 });
             }
         };
@@ -340,9 +336,12 @@ pub(crate) fn build_agent(
     model_id: &str,
     store: Arc<Store>,
 ) -> Result<Agent> {
-    let client = build_client(registry, model_id).context("构建模型客户端失败")?;
-    let instructions = config.instructions(paths).context("读取 Agent 指令失败")?;
-    let toolbox = into_toolbox(builtin_tools(Arc::clone(&store))).context("注册 Agent 工具失败")?;
+    let client = build_client(registry, model_id).context("Failed to build the model client")?;
+    let instructions = config
+        .instructions(paths)
+        .context("Failed to read Agent instructions")?;
+    let toolbox = into_toolbox(builtin_tools(Arc::clone(&store)))
+        .context("Failed to register Agent tools")?;
 
     Ok(Agent::new(client, model_id, instructions, toolbox, store)
         .with_runtime_config(&config.agent))
@@ -474,7 +473,7 @@ mod tests {
         .err()
         .unwrap();
 
-        assert_eq!(error.to_string(), "构建模型客户端失败");
+        assert_eq!(error.to_string(), "Failed to build the model client");
         assert!(error.downcast_ref::<myrror_agent::AgentError>().is_some());
     }
 
@@ -554,7 +553,10 @@ mod tests {
         };
         let error = state.save_provider_settings(input).await.err().unwrap();
 
-        assert!(error.to_string().contains("对话正在运行"));
+        assert_eq!(
+            error.downcast_ref::<CommandErrorCode>(),
+            Some(&CommandErrorCode::Busy)
+        );
 
         session.pending = Some(PendingExecution::new());
 
@@ -570,7 +572,10 @@ mod tests {
         };
         let error = state.save_provider_settings(input).await.err().unwrap();
 
-        assert!(error.to_string().contains("待确认"));
+        assert_eq!(
+            error.downcast_ref::<CommandErrorCode>(),
+            Some(&CommandErrorCode::PendingConfirmation)
+        );
     }
 
     #[tokio::test]

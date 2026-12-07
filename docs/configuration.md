@@ -20,13 +20,13 @@ Myrror 独立保存自己的配置，供应商结构参考 cc-switch：一个供
 开发步骤：
 
 1. 将根目录 `.env.example` 复制为 `.env`，把 `MYRROR_HOME` 设为主目录的绝对路径。沿用本仓库现有配置与数据库时，设置为仓库根目录即可。
-2. 将 `config/providers.json.example` 复制到主目录下的 `config/providers.json`，填写模型设置；示例使用 `DEEPSEEK_API_KEY` 引用密钥，可将密钥放在本机 `.env`。已有供应商文件直接保留。
+2. 将 `config/providers.json.example` 复制到主目录下的 `config/providers.json`，填写模型设置，并在本机文件的 `apiKey` 中保存密钥；示例保持 `apiKey: null`，不含真实凭据。已有文件若含 `apiKeyEnv`，需手动删除该字段并填写 `apiKey`。
 3. 可将 `config/app.json.example` 复制到主目录下的 `config/app.json`；文件不存在时使用默认值，设置保存时创建。
 4. 启动 CLI 或桌面开发命令。开发构建通过 dotenvy 从工作目录向父目录寻找 `.env`，已设置的进程环境变量优先。
 
-`.env` 与真实配置文件已被 Git 忽略，示例中不填写真实密钥。发布构建不自动读取 `.env`，在系统环境或启动脚本中设置 `MYRROR_HOME` 即可确定所有文件位置；供应商引用的密钥环境变量仍需另行提供。改变主目录后需重启应用；设置界面不修改目录。
+`.env` 与真实配置文件已被 Git 忽略，示例中不填写真实密钥。发布构建不自动读取 `.env`，在系统环境或启动脚本中设置 `MYRROR_HOME` 即可确定所有文件位置。改变主目录后需重启应用；设置界面不修改目录。
 
-旧的 `MYRROR_ROOT`、`MYRROR_CONFIG`、`MYRROR_PROVIDERS`、`MYRROR_DB`、`MYRROR_INSTRUCTIONS` 均不再读取。迁移已有设置时，让 `MYRROR_HOME` 指向现有目录即可，程序不自动移动文件。`MYRROR_TARGET` 仍可覆盖模型或路由，`RUST_LOG` 仍可覆盖日志过滤，它们不负责文件位置。JSON 中的旧 `agent.providers_file`、`agent.instructions_file`、`database.path` 字段也不再支持。
+旧的 `MYRROR_ROOT`、`MYRROR_CONFIG`、`MYRROR_PROVIDERS`、`MYRROR_DB`、`MYRROR_INSTRUCTIONS` 均不再读取。迁移已有设置时，让 `MYRROR_HOME` 指向现有目录即可，程序不自动移动文件。应用仅使用 `MYRROR_HOME` 作为环境配置入口；`MYRROR_TARGET`、`RUST_LOG` 和模型密钥环境变量不再覆盖设置。模型目标以 `providers.json` 的 `currentTarget` 为准，日志使用 `app.json` 的 `logging.filter`；聊天示例也不接受命令行临时模型目标。JSON 中的旧 `agent.providers_file`、`agent.instructions_file`、`database.path` 字段也不再支持。
 
 ## 运行参数
 
@@ -67,7 +67,7 @@ Myrror 独立保存自己的配置，供应商结构参考 cc-switch：一个供
       "name": "我的供应商",
       "providerType": "custom",
       "baseUrl": "https://api.example.com/v1",
-      "apiKeyEnv": "MY_PROVIDER_KEY",
+      "apiKey": null,
       "protocol": "chat_completions",
       "models": [
         {"id": "model-id", "model": "actual-remote-model", "stream": false}
@@ -83,7 +83,7 @@ Myrror 独立保存自己的配置，供应商结构参考 cc-switch：一个供
 
 API Key 配在供应商层，所有下属模型共享，模型中不重复保存凭据。读取界面只返回 `hasApiKey`，不返回已保存密钥。留空保留、填写替换、勾选清除；新增供应商不会继承别的供应商密钥。修改 URL 的站点时需重新填写或明确清除旧密钥。Key 以明文保存在本机配置文件，没有接入系统钥匙串。
 
-`apiKeyEnv` 优先于 `apiKey`。没有显式配置凭据时不自动继承 `OPENAI_API_KEY`、组织或项目环境信息，适用于无需认证的本地接口；要使用环境变量，必须为该供应商明确填写变量名。
+凭据仅从 `providers.json` 的 `apiKey` 读取，不读取密钥环境变量，也不继承 SDK 的 `OPENAI_API_KEY`、组织或项目默认值。`apiKey: null` 适用于无需认证的本地接口。旧 `apiKeyEnv` 字段会被拒绝；请在本机手动改为 `apiKey`，程序不读取环境中的密钥来自动迁移。
 
 每个模型的 `extraBody` 使用实际客户端操作名分组：
 

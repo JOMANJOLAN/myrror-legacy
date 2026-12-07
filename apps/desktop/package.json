@@ -8,7 +8,8 @@
     "build": "npm run check:i18n && vite build",
     "preview": "vite preview",
     "prepare": "svelte-kit sync || echo ''",
-    "check": "npm run check:i18n && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check": "npm run check:i18n && npm run check:chat && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check:chat": "node scripts/check-chat-history.mjs && node scripts/check-chat-navigation.mjs",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "tauri": "tauri",
     "check:i18n": "node scripts/check-i18n.mjs && node scripts/check-error-protocol.mjs && node scripts/check-provider-presets.mjs"

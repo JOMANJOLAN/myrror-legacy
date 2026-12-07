@@ -1,4 +1,7 @@
 //! 仅校验应用和供应商配置，不打开数据库，不发送模型请求或输出凭据。
+//!
+//! 模型目标与凭据仅使用 providers.json 中的设置，不接受临时目标覆盖。
+
 use agent::{
     config::{AppConfig, ConfigPaths, load_environment},
     llm_router::{ProviderRegistry, build_client},
@@ -17,7 +20,7 @@ fn main() -> Result<()> {
         .context("invalid provider configuration")?;
 
     let target = registry
-        .target_id(std::env::var("MYRROR_TARGET").ok().as_deref())
+        .target_id()
         .context("failed to resolve model target")?;
     let _client = build_client(&registry, &target).context("failed to build model client")?;
 

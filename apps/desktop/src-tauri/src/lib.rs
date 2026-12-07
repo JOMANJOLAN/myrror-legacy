@@ -2,6 +2,8 @@
 //!
 //! 已接入独立界面语言偏好与结构化错误；DTO 类型生成仍待单独评审。
 //! 参考 Codex 的集中协议定义与 TS 导出，不引入独立 app-server。
+//!
+//! 后端诊断使用英文；前端按稳定错误码显示本地化提示。
 
 mod commands;
 mod error;
@@ -23,13 +25,21 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> Result<()> {
-    load_environment().context("加载开发环境失败")?;
+    load_environment().context("Failed to load the development environment")?;
+    // Tauri 生成的应用上下文包含框架内部退出分支；例外仅限该宏展开。
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Tauri 应用入口的上下文宏内部使用进程退出"
+    )]
+    let context = tauri::generate_context!();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let paths = ConfigPaths::from_env().context("定位应用配置失败")?;
-            let config = AppConfig::load(&paths).context("读取应用配置失败")?;
-            init_logging(&config.logging).context("初始化日志失败")?;
+            let paths =
+                ConfigPaths::from_env().context("Failed to locate application configuration")?;
+            let config =
+                AppConfig::load(&paths).context("Failed to read application configuration")?;
+            init_logging(&config.logging).context("Failed to initialize logging")?;
             app.manage(AppState::new(paths));
             shutdown::listen_for_ctrl_c(app.handle().clone());
 
@@ -57,8 +67,8 @@ pub fn run() -> Result<()> {
             ui_settings,
             save_ui_settings
         ])
-        .build(tauri::generate_context!())
-        .context("启动桌面应用失败")?;
+        .build(context)
+        .context("Failed to start the desktop application")?;
 
     app.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { api, code, .. } = event

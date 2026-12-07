@@ -146,6 +146,7 @@
         </div>
       {/if}
       <ChatThread
+        active={renderedView === "chat"}
         messages={chat.messages}
         hasOlder={chat.hasOlder}
         loadingOlder={chat.loadingOlder}

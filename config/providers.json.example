@@ -5,7 +5,6 @@
       "name": "DeepSeek",
       "providerType": "deepseek",
       "baseUrl": "https://api.deepseek.com",
-      "apiKeyEnv": "DEEPSEEK_API_KEY",
       "protocol": "chat_completions",
       "models": [
         {
@@ -27,7 +26,7 @@
         }
       ],
       "websiteUrl": "https://www.deepseek.com",
-      "notes": "使用 DEEPSEEK_API_KEY 环境变量；apiKey 也可填写本机密钥，但 apiKeyEnv 优先。extraBody 按实际操作名配置。",
+      "notes": "在本机 providers.json 的 apiKey 中填写密钥；extraBody 按实际操作名配置。",
       "sortIndex": 0,
       "apiKey": null
     }

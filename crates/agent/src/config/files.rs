@@ -33,23 +33,8 @@ impl ConfigPaths {
             database_file: home.join("myrror.db"),
             instructions_file: Some(home.join("config/prompts/reflection.md")),
         };
-        paths.validate()?;
 
         Ok(paths)
-    }
-
-    /// 保存目标不得共用文件；不再做目录发现或文件身份推断。
-    pub fn validate(&self) -> Result<(), AgentError> {
-        if self.app_file == self.providers_file
-            || self.app_file == self.database_file
-            || self.providers_file == self.database_file
-        {
-            return Err(AgentError::Config(
-                "application, provider and database files must use distinct paths".into(),
-            ));
-        }
-
-        Ok(())
     }
 }
 

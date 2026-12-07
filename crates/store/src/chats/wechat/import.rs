@@ -1,4 +1,6 @@
 //! 微信 用户、联系人、会话、群成员和消息的事务写入。
+//!
+//! 和super::qq::import作相同的处理
 
 use super::super::{IdMap, ImportStats, ImportTransaction, id, message_content, resolve};
 use crate::{Store, StoreError};
@@ -8,13 +10,21 @@ pub(in crate::chats) async fn import(
     store: &Store,
     input: &WeChatImport,
 ) -> Result<ImportStats, StoreError> {
+    // 整份输入共用事务；任一步骤返回错误都会放弃本次未提交的写入。
     let mut tx = store.pool.begin().await.map_err(StoreError::Sqlite)?;
+    // 先按平台原生用户身份更新资料，并建立“原生身份 → 本地用户 UUID”映射。
     let users = users(&mut tx, input).await?;
+    // 本人也必须出现在输入用户集合中，后续联系人备注与会话都归这个账号所有。
     let owner = resolve(&users, &input.owner_wxid)?;
+    // 写入本账号对联系人的备注；不把别人的备注覆盖到本人名下。
     contacts(&mut tx, input, &users, owner).await?;
+    // 按本人账号和平台会话身份合并会话，建立输入会话键到本地 UUID 的映射。
     let chats = chats(&mut tx, input, owner).await?;
+    // 用户和会话都已确定后，保存群成员及该群内的显示名称。
     members(&mut tx, input, &users, &chats).await?;
+    // 按本平台消息组合键写入/更新消息；返回首次出现的消息数量。
     let inserted_messages = messages(&mut tx, input, &users, &chats).await?;
+    // 所有关联和内容均成功后才提交，避免留下半份输入。
     tx.commit().await.map_err(StoreError::Sqlite)?;
 
     tracing::debug!(inserted_messages, "wechat chats imported");
@@ -26,6 +36,7 @@ pub(in crate::chats) async fn import(
     })
 }
 
+/// 以稳定微信 wxid 匹配用户，非空新字段更新旧值；昵称不参与身份匹配。
 async fn users(tx: &mut ImportTransaction<'_>, input: &WeChatImport) -> Result<IdMap, StoreError> {
     let mut ids = IdMap::new();
     for user in &input.users {
@@ -40,6 +51,7 @@ async fn users(tx: &mut ImportTransaction<'_>, input: &WeChatImport) -> Result<I
             returning id
         ",
         )
+        // 候选 UUID 只在新建时采用；冲突更新会返回已有记录的 UUID。
         .bind(id())
         .bind(&user.wxid)
         .bind(&user.wechat_id)
@@ -49,11 +61,13 @@ async fn users(tx: &mut ImportTransaction<'_>, input: &WeChatImport) -> Result<I
         .await
         .map_err(StoreError::Sqlite)?;
 
+        // 保存本次输入的关联映射，后续不依赖昵称猜测作者或会话。
         ids.insert(user.wxid.clone(), user_id);
     }
     Ok(ids)
 }
 
+/// 按 owner_id + user_id 保存备注，来源为空时保留原有备注。
 async fn contacts(
     tx: &mut ImportTransaction<'_>,
     input: &WeChatImport,
@@ -78,6 +92,7 @@ async fn contacts(
     Ok(())
 }
 
+/// 以源账号和平台会话身份去重，不以会话展示名匹配。
 async fn chats(
     tx: &mut ImportTransaction<'_>,
     input: &WeChatImport,
@@ -95,6 +110,7 @@ async fn chats(
             returning id
         ",
         )
+        // 候选 UUID 只在新建时采用；冲突更新会返回已有记录的 UUID。
         .bind(id())
         .bind(owner)
         .bind(&chat.talker_id)
@@ -105,11 +121,13 @@ async fn chats(
         .await
         .map_err(StoreError::Sqlite)?;
 
+        // 保存本次输入的关联映射，后续不依赖昵称猜测作者或会话。
         ids.insert(chat.talker_id.clone(), chat_id);
     }
     Ok(ids)
 }
 
+/// 保存特定群中的成员关系和群内名称，不修改用户的平台昵称。
 async fn members(
     tx: &mut ImportTransaction<'_>,
     input: &WeChatImport,
@@ -134,6 +152,7 @@ async fn members(
     Ok(())
 }
 
+/// 解析输入关联并 upsert 消息，重导时更新内容但不增加重复记录。
 async fn messages(
     tx: &mut ImportTransaction<'_>,
     input: &WeChatImport,
@@ -148,6 +167,7 @@ async fn messages(
             .map(|key| resolve(users, key))
             .transpose()?;
         let chat_id = resolve(chats, &message.talker_id)?;
+        // 读取旧内容，一方面判断是否新增，另一方面保留客户端已清理的本地媒体路径。
         let stored: Option<String> = sqlx::query_scalar(
             "select content_json from wechat_messages where chat_id = ? and server_id = ?",
         )
@@ -156,6 +176,7 @@ async fn messages(
         .fetch_optional(&mut **tx)
         .await
         .map_err(StoreError::Sqlite)?;
+        // 只合并顶层 media 数组中的旧本地 path 引用，其他内容以新解析结果为准。
         let content = message_content(&message.content, stored.as_deref())?;
         sqlx::query(r"
             insert into wechat_messages (

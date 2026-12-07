@@ -45,20 +45,25 @@ fn message_content(
     use serde_json::Value;
 
     let mut content = incoming.clone();
+
     if let (Some(stored), Some(fields)) = (stored, content.as_object_mut()) {
         let previous: Value = serde_json::from_str(stored).map_err(StoreError::Json)?;
+
         if let Some(previous_media) = previous.get("media").and_then(Value::as_array) {
             let media = fields
                 .entry("media")
                 .or_insert_with(|| Value::Array(Vec::new()));
+
             if let Some(media) = media.as_array_mut() {
                 for reference in previous_media {
                     let Some(path) = reference.get("path").and_then(Value::as_str) else {
                         continue;
                     };
+
                     let already_present = media
                         .iter()
                         .any(|item| item.get("path").and_then(Value::as_str) == Some(path));
+
                     if !already_present {
                         media.push(reference.clone());
                     }

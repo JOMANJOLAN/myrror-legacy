@@ -13,7 +13,6 @@ pub enum CommandErrorCode {
     InvalidInput,
     InvalidProviderCount,
     DuplicateProviderId,
-    CredentialEnvironmentChanged,
     ConflictingKeyChanges,
     CredentialOriginChanged,
     Busy,
@@ -36,31 +35,32 @@ pub enum CommandErrorCode {
 impl fmt::Display for CommandErrorCode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::InvalidProviderCount => "请配置 1 至 128 个供应商。",
-            Self::DuplicateProviderId => "供应商 ID 不能重复。",
-            Self::CredentialEnvironmentChanged => {
-                "修改 API URL 的站点时，必须移除或更换原密钥环境变量。"
+            Self::InvalidProviderCount => "Configure between 1 and 128 providers.",
+            Self::DuplicateProviderId => "Provider IDs must be unique.",
+            Self::ConflictingKeyChanges => {
+                "An API key cannot be replaced and cleared at the same time."
             }
-            Self::ConflictingKeyChanges => "不能同时替换和清除 API Key。",
             Self::CredentialOriginChanged => {
-                "API URL 的站点已改变，请填写新 API Key 或明确清除原密钥。"
+                "The API origin changed; enter a new API key or explicitly clear the saved key."
             }
-            Self::InvalidInput => "输入无效，请检查后重试。",
-            Self::Busy => "对话正在运行，请结束后再保存设置。",
-            Self::PendingConfirmation => "请先处理待确认工具，再继续操作。",
-            Self::ConfigurationChanged => "配置已被其他操作修改，请重新加载后再保存。",
-            Self::ShuttingDown => "应用正在退出，请稍候。",
-            Self::NoPendingExecution => "执行已不再等待确认，请重新发起对话。",
-            Self::Configuration => "配置无效。",
-            Self::Model => "模型调用失败。",
-            Self::Tool => "工具执行失败。",
-            Self::Mcp => "MCP 服务操作失败。",
-            Self::Retrieval => "材料检索失败。",
-            Self::Execution => "对话执行失败。",
-            Self::Storage => "数据存储操作失败。",
-            Self::Io => "文件或连接操作失败。",
-            Self::Serialization => "数据格式处理失败。",
-            Self::Internal => "操作失败。",
+            Self::InvalidInput => "Invalid input; check the values and try again.",
+            Self::Busy => "A conversation is running; wait before saving settings.",
+            Self::PendingConfirmation => "Resolve pending tool confirmations before continuing.",
+            Self::ConfigurationChanged => "Configuration changed elsewhere; reload before saving.",
+            Self::ShuttingDown => "The application is shutting down.",
+            Self::NoPendingExecution => {
+                "The execution is no longer awaiting confirmation; start a new turn."
+            }
+            Self::Configuration => "Invalid configuration.",
+            Self::Model => "Model request failed.",
+            Self::Tool => "Tool execution failed.",
+            Self::Mcp => "MCP service operation failed.",
+            Self::Retrieval => "Material retrieval failed.",
+            Self::Execution => "Conversation execution failed.",
+            Self::Storage => "Storage operation failed.",
+            Self::Io => "File or connection operation failed.",
+            Self::Serialization => "Data serialization failed.",
+            Self::Internal => "Operation failed.",
         })
     }
 }
@@ -127,7 +127,7 @@ mod tests {
             std::io::ErrorKind::NotFound,
             "internal source detail",
         ))
-        .context("读取配置失败")
+        .context("Failed to read configuration")
         .unwrap_err();
         let error = CommandError::from(error);
         assert!(error.0.downcast_ref::<std::io::Error>().is_some());
@@ -177,7 +177,7 @@ mod tests {
             ),
         ];
         for (error, expected) in errors {
-            let error = anyhow::Error::new(error).context("操作失败");
+            let error = anyhow::Error::new(error).context("Operation failed");
             assert_eq!(CommandError::from(error).code(), expected);
         }
     }

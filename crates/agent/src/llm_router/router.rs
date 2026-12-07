@@ -11,6 +11,7 @@ pub fn build_client(
     target: &str,
 ) -> Result<Arc<dyn ChatModel>, AgentError> {
     registry.validate()?;
+
     if let Some(route) = target
         .strip_prefix("route:")
         .and_then(|id| registry.routes.get(id))
@@ -27,6 +28,7 @@ pub fn build_client(
             .collect::<Result<Vec<_>, _>>()?;
         return Ok(Arc::new(RoutedModel::new(route.clone(), endpoints)));
     }
+
     direct_client(registry, target)
 }
 

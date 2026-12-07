@@ -13,7 +13,6 @@ use async_openai::{
     error::{ApiError, ApiErrorResponse, OpenAIError},
     middleware::HttpRequestFactory,
 };
-use std::env;
 
 /// 按供应商的 URL 与凭据构建 SDK Client，不读取具体模型的业务参数。
 pub(super) fn build_client(provider: &Provider) -> Result<Client<OpenAIConfig>, AgentError> {
@@ -26,16 +25,8 @@ pub(super) fn build_client(provider: &Provider) -> Result<Client<OpenAIConfig>, 
         .with_org_id("")
         .with_project_id("");
 
-    // 配置了 api_key_env 时必须读取该变量；缺失即报错，不静默退回持久化的 api_key。
-    let key =
-        match &provider.api_key_env {
-            Some(env) => Some(env::var(env).map_err(|_| {
-                AgentError::Config(format!("environment variable {env} is not set"))
-            })?),
-            None => provider.api_key.clone(),
-        };
-
-    if let Some(key) = key {
+    // 仅使用本机供应商文件中显式保存的密钥，不继承 SDK 或进程环境中的凭据。
+    if let Some(key) = &provider.api_key {
         if key.chars().any(char::is_control) {
             return Err(AgentError::Config(
                 "API key contains control characters".into(),

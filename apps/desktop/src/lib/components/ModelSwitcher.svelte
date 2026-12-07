@@ -22,7 +22,7 @@
   let error = $derived(desktopErrorMessage(failure));
   let snapshot = $state<ProviderSettingsData | null>(null);
   let loadedFor = $state<string | null>(null);
-  let activeModel = $derived(snapshot?.effectiveTarget ?? model);
+  let activeModel = $derived(snapshot?.currentTarget ?? model);
   let label = $derived(
     snapshot?.targets.find((target) => target.key === activeModel)?.label ??
       t("model_switcher.select_model"),

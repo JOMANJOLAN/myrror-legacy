@@ -1,7 +1,7 @@
 //! 终端聊天示例。
 //!
 //! ```text
-//! cargo run -p agent --example chat -- [model-id]
+//! cargo run -p agent --example chat
 //! ```
 //!
 //! - 从环境变量读取文件路径，开发构建自动加载 .env；
@@ -10,6 +10,8 @@
 //! - 只打印回答和工具确认，不做流式输出。
 //!
 //! 这个示例用于把链路跑起来，不是产品入口。
+//!
+//! 模型目标与凭据仅使用 providers.json 中的设置，不接受临时目标覆盖。
 
 use agent::{
     Agent, AgentOutcome, Conversation, Event, PendingToolCall, ToolConfirmation,
@@ -21,7 +23,6 @@ use agent::{
 use anyhow::{Context, Result};
 use myrror_store::Store;
 use std::{
-    env,
     io::{self, Write},
     sync::Arc,
 };
@@ -40,11 +41,8 @@ async fn run() -> Result<()> {
 
     let registry = ProviderRegistry::from_file(&paths.providers_file)
         .context("failed to load provider configuration")?;
-    let override_model = env::args()
-        .nth(1)
-        .or_else(|| env::var("MYRROR_TARGET").ok());
     let model_id = registry
-        .target_id(override_model.as_deref())
+        .target_id()
         .context("failed to resolve model target")?;
     let client = build_client(&registry, &model_id).context("failed to build model client")?;
     let db_path = paths.database_file.to_string_lossy().into_owned();

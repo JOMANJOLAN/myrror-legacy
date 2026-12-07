@@ -65,6 +65,10 @@ pub async fn pending_confirmations(
     Ok(session.pending_confirmations())
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "单轮执行必须持有会话独占锁，防止事件和待确认状态交错"
+)]
 #[tauri::command]
 pub async fn chat_send(input: String, state: State<'_, AppState>) -> CommandResult<ChatOutcome> {
     let _operation = state.shutdown.operation().await?;
@@ -79,6 +83,10 @@ pub async fn chat_send(input: String, state: State<'_, AppState>) -> CommandResu
     session.send(input).await.map_err(Into::into)
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "确认恢复必须与会话状态更新串行，防止重复执行待确认工具"
+)]
 #[tauri::command]
 pub async fn chat_confirm(
     decisions: Vec<ConfirmationDecision>,

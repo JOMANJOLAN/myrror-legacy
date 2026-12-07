@@ -22,9 +22,9 @@
 
 采用进程内 ChatModel 路由，CLI 与桌面共用。直接照搬 HTTP 本地代理会引入额外端口和协议转发，而 Myrror 已掌握完整模型调用链，因此不采用。前端沿用 Svelte、Bits UI 和 Lucide。
 
-providers.json 同时保存 providers、routes、currentTarget，字段采用 camelCase。供应商保存共享 URL、apiKey/apiKeyEnv、协议及模型列表；模型仅保存稳定 ID、实际模型名称、流式开关及额外请求参数。供应商名称和实际模型名称与稳定 ID 分离，编辑显示名称不改路由引用。
+providers.json 同时保存 providers、routes、currentTarget，字段采用 camelCase。供应商保存共享 URL、apiKey、协议及模型列表；模型仅保存稳定 ID、实际模型名称、流式开关及额外请求参数。供应商名称和实际模型名称与稳定 ID 分离，编辑显示名称不改路由引用。
 
-目标使用 model:<供应商 ID>:<模型 ID> 或 route:<路由 ID>。路由成员只能是模型目标。新示例位于 config/providers.json.example。app.json 管理运行参数；2026-12-04 起文件路径只来自环境变量，见 docs/configuration.md。MYRROR_TARGET 可覆盖当前目标；旧模型环境变量弃用。
+目标使用 model:<供应商 ID>:<模型 ID> 或 route:<路由 ID>。路由成员只能是模型目标。新示例位于 config/providers.json.example。app.json 管理运行参数；2026-12-04 起文件路径只来自环境变量，见 docs/configuration.md。应用仅保留 MYRROR_HOME 环境配置入口；模型目标和密钥只读 providers.json，日志只读 app.json，不再接受 MYRROR_TARGET、RUST_LOG、密钥环境变量或示例的命令行临时目标。
 
 ## 设置与交互
 
@@ -54,4 +54,4 @@ check_config 示例只加载和校验配置并创建客户端，不打开应用�
 
 ## 验证范围
 
-测试使用新结构虚构供应商和本地虚构 HTTP 服务；旧格式被拒绝。覆盖稳定引用、凭据归属与清除、修订冲突、会话历史、忙碌/待确认、队列、超时、冷却、取消、流式不重放、HTTP 状态保留、尾斜杠与文件冲突。前端 check/build，浏览器检查分区、新供应商和多个模型。完整原生端到端请求需要另外执行。
+测试使用新结构虚构供应商和本地虚构 HTTP 服务；旧格式被拒绝。覆盖稳定引用、凭据归属与清除、修订冲突、会话历史、忙碌/待确认、队列、超时、冷却、取消、流式不重放、HTTP 状态保留、尾斜杠与文件配置边界。前端 check/build，浏览器检查分区、新供应商和多个模型。完整原生端到端请求需要另外执行。

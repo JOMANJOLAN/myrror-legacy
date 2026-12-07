@@ -78,7 +78,7 @@ impl Default for LoggingConfig {
 
 impl AppConfig {
     /// 读取应用配置；文件不存在时使用结构默认值，但解析、读取及校验错误仍返回调用方。
-    /// 参数校验与文件路径冲突预检完成后才交给业务模块，不在此选择默认供应商或模型。
+    /// 运行参数校验完成后才交给业务模块，不在此选择默认供应商或模型。
     pub fn load(paths: &ConfigPaths) -> Result<Self, AgentError> {
         let config = match std::fs::read_to_string(&paths.app_file) {
             Ok(text) => serde_json::from_str::<Self>(&text).map_err(AgentError::Json)?,
@@ -87,7 +87,6 @@ impl AppConfig {
         };
 
         config.validate()?;
-        paths.validate()?;
 
         Ok(config)
     }
@@ -130,13 +129,10 @@ impl AppConfig {
     }
 }
 
-/// RUST_LOG 优先于 logging.filter；路径覆盖与日志过滤等环境变量分别由对应边界解释。
+/// 日志过滤仅使用 app.json 的 logging.filter，不读取进程中的日志覆盖变量。
 pub fn init_logging(config: &LoggingConfig) -> Result<(), AgentError> {
-    let filter = match std::env::var("RUST_LOG") {
-        Ok(value) => tracing_subscriber::EnvFilter::try_new(value),
-        Err(_) => tracing_subscriber::EnvFilter::try_new(&config.filter),
-    }
-    .map_err(|err| AgentError::Config(format!("invalid logging filter: {err}")))?;
+    let filter = tracing_subscriber::EnvFilter::try_new(&config.filter)
+        .map_err(|err| AgentError::Config(format!("invalid logging filter: {err}")))?;
 
     tracing_subscriber::fmt()
         .with_env_filter(filter)

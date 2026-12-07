@@ -172,12 +172,12 @@ fn query_arguments(parameters: &[Value]) -> Result<SqliteArguments, StoreError> 
                 Value::Number(value) if value.is_i64() => arguments.add(
                     value
                         .as_i64()
-                        .ok_or_else(|| StoreError::Data("invalid intege".into()))?,
+                        .ok_or_else(|| StoreError::Data("invalid integer".into()))?,
                 ),
                 Value::Number(value) if value.is_f64() => arguments.add(
                     value
                         .as_f64()
-                        .ok_or_else(|| StoreError::Data("invalid numbe".into()))?,
+                        .ok_or_else(|| StoreError::Data("invalid number".into()))?,
                 ),
                 Value::String(value) => arguments.add(value.clone()),
                 _ => return Err(StoreError::Data(

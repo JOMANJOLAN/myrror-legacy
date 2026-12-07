@@ -1,6 +1,10 @@
 """Fictional checks for native import fields and media references; no private sources."""
 import importlib.util
 import json
+import sqlite3
+import sys
+import types
+from contextlib import closing
 from pathlib import Path
 import tempfile
 import unittest
@@ -97,6 +101,74 @@ class PlatformPreparationTests(unittest.TestCase):
             self.assertIsNone(handler.redirect_request(request, None, 302, "Found", {}, target))
         redirected = handler.redirect_request(request, None, 302, "Found", {}, "https://wework.qpic.cn/avatar")
         self.assertEqual(redirected.full_url, "https://wework.qpic.cn/avatar")
+
+    def test_qq_raw_source_maps_owner_group_names_and_preserves_source_limits(self):
+        with tempfile.TemporaryDirectory(prefix="myrror-qq-source-") as directory:
+            root = Path(directory)
+            tool = root / "tool"
+            tool.mkdir()
+            # This exporter fixture supplies only parsed message content. Identity mapping
+            # must still be taken from the raw QQ source columns by the real qq() path.
+            (tool / "3.export.py").write_text("""
+import sqlite3, json
+from contextlib import closing
+def export_database(source, target, batch):
+    with closing(sqlite3.connect(source)) as src, closing(sqlite3.connect(target)) as dst:
+        for raw, parsed in [('c2c_msg_table','c2c_messages'),('group_msg_table','group_messages')]:
+            dst.execute('create table '+parsed+'(msg_id text,content text,text text)')
+            for row in src.execute('select "40001" from '+raw):
+                dst.execute('insert into '+parsed+' values(?,?,?)',(str(row[0]),json.dumps({'segments':[{'text':'fixture'}]}),'fixture'))
+        dst.commit()
+""", encoding="utf8")
+            columns = ['40001','40020','40033','40013','40021','40030','40093','40090','40050','40003','40011','40900']
+            source = root / "source.db"
+            with closing(sqlite3.connect(source)) as db:
+                for table in ['c2c_msg_table','group_msg_table']:
+                    db.execute('create table '+table+'('+','.join('"'+c+'"' for c in columns)+')')
+                rows = [
+                    ('c2c_msg_table', ('100','u_self',10001,1,'u_peer',10002,'private nickname or remark',None,10,1,2,None)),
+                    ('group_msg_table', ('101','u_peer',10002,4,'20001',None,'Peer nickname','First group card',20,1,2,None)),
+                    ('group_msg_table', ('102','u_peer',10002,4,'20002',None,'Peer nickname','Second group card',30,1,2,None)),
+                ]
+                for table,row in rows:
+                    db.execute('insert into '+table+' values('+','.join('?' for _ in columns)+')',row)
+                db.commit()
+            fake_json = types.ModuleType('google.protobuf.json_format')
+            fake_json.MessageToDict = lambda *args, **kwargs: {}
+            fake_body = types.ModuleType('msgdb.proto.group_40900_pb2')
+            fake_body.Body = object
+            config = dict(plain_db=str(source), tool_dir=str(tool), owner_uid='u_self', owner_uin='10001')
+            out=root/'prepared'; out.mkdir()
+            original_path=sys.path[:]
+            try:
+                with patch.dict(sys.modules, {'google.protobuf.json_format':fake_json,'msgdb.proto.group_40900_pb2':fake_body}):
+                    data,report=prepare.qq(config,out,root/'home')
+            finally:
+                sys.path[:]=original_path
+            users={user['uid']:user for user in data['users']}
+            self.assertEqual(data['owner_uid'],'u_self')
+            self.assertEqual(users['u_self']['uin'],'10001')
+            self.assertIsNone(users['u_self']['nickname'])
+            self.assertEqual(users['u_peer']['nickname'],'Peer nickname')
+            self.assertEqual(users['u_peer']['uin'],'10002')
+            cards={(m['chat_key'],m['uid']):m['card'] for m in data['members']}
+            self.assertEqual(cards[('group:20001','u_peer')],'First group card')
+            self.assertEqual(cards[('group:20002','u_peer')],'Second group card')
+            self.assertTrue(all(contact['remark'] is None for contact in data['contacts']))
+            self.assertEqual(len(data['messages']),3)
+            self.assertEqual(data['messages'][0]['sender_uid'],'u_self')
+            self.assertEqual(data['messages'][0]['sender_name'],'private nickname or remark')
+            self.assertEqual(report['invalid_message_id'],0)
+            # Wrong owner configuration must fail against source direction evidence.
+            config['owner_uin']='99999'
+            second=root/'wrong-owner'; second.mkdir()
+            original_path=sys.path[:]
+            try:
+                with patch.dict(sys.modules, {'google.protobuf.json_format':fake_json,'msgdb.proto.group_40900_pb2':fake_body}):
+                    with self.assertRaisesRegex(ValueError,'owner does not match'):
+                        prepare.qq(config,second,root/'home')
+            finally:
+                sys.path[:]=original_path
 
     def test_qq_keeps_uid_when_qq_number_is_missing(self):
         data = prepare.QqCollector("self", Path("."))

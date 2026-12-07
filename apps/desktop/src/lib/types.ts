@@ -55,7 +55,6 @@ export type ProviderView = {
   name: string;
   providerType: string;
   baseUrl: string;
-  apiKeyEnv: string | null;
   hasApiKey: boolean;
   protocol: "chat_completions";
   models: ProviderModel[];
@@ -81,8 +80,6 @@ export type ProviderSettingsData = {
   routes: Record<string, RouteConfig>;
   targets: TargetView[];
   currentTarget: string | null;
-  effectiveTarget: string | null;
-  overrideTarget: string | null;
   providersPath: string;
   appPath: string;
   revision: string;

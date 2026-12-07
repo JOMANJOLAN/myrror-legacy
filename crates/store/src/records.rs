@@ -12,33 +12,70 @@ use uuid::Uuid;
 
 #[derive(FromRow)]
 struct ObservationRow {
+    /// 该业务记录的内部 UUID，不是聊天消息 ID。
     id: String,
+
+    /// 观察或行动的正文，保留用户/模型提交的原始内容。
     text: String,
+
+    /// QQ 证据数组的 JSON，每项包含 chat_id 和原生 msg_id。
     qq_evidence_json: String,
+
+    /// 微信证据数组的 JSON，每项包含 chat_id 和原生 server_id。
     wechat_evidence_json: String,
+
+    /// 数据库中的状态字符串，读取后转为对应业务枚举。
     status: String,
+
+    /// 创建时间，Unix 秒。
     created_at: i64,
+
+    /// 最近修改时间，Unix 秒。
     updated_at: i64,
 }
 
 #[derive(FromRow)]
 struct ActionRow {
+    /// 该业务记录的内部 UUID，不是聊天消息 ID。
     id: String,
+
+    /// 观察或行动的正文，保留用户/模型提交的原始内容。
     text: String,
+
+    /// 数据库中的状态字符串，读取后转为对应业务枚举。
     status: String,
+
+    /// 创建时间，Unix 秒。
     created_at: i64,
+
+    /// 计划回访/完成时间，Unix 秒；None 表示未设置。
     due_at: Option<i64>,
+
+    /// 行动结果或回访记录；None 表示尚未记录。
     result: Option<String>,
 }
 
 #[derive(FromRow)]
 struct ProfileRow {
+    /// 该业务记录的内部 UUID，不是聊天消息 ID。
     id: String,
+
+    /// 由调用方提供的人物业务标识，不自动关联平台账号。
     person_key: String,
+
+    /// 关于人物的事实或观察正文。
     fact: String,
+
+    /// QQ 证据数组的 JSON，每项包含 chat_id 和原生 msg_id。
     qq_evidence_json: String,
+
+    /// 微信证据数组的 JSON，每项包含 chat_id 和原生 server_id。
     wechat_evidence_json: String,
+
+    /// 创建时间，Unix 秒。
     created_at: i64,
+
+    /// 最近修改时间，Unix 秒。
     updated_at: i64,
 }
 
@@ -65,8 +102,15 @@ impl Store {
 
         sqlx::query(
             r"
-            insert into observations (id, text, qq_evidence_json, wechat_evidence_json, status, created_at, updated_at)
-            values (?, ?, ?, ?, 'active', ?, ?)
+            insert into observations (
+                id,
+                text,
+                qq_evidence_json,
+                wechat_evidence_json,
+                status,
+                created_at,
+                updated_at
+            ) values (?, ?, ?, ?, 'active', ?, ?)
             ",
         )
         .bind(&id)
@@ -94,7 +138,14 @@ impl Store {
     pub async fn list_observations(&self, limit: usize) -> Result<Vec<Observation>, StoreError> {
         let rows = sqlx::query_as(
             r"
-            select id, text, qq_evidence_json, wechat_evidence_json, status, created_at, updated_at
+            select
+                id,
+                text,
+                qq_evidence_json,
+                wechat_evidence_json,
+                status,
+                created_at,
+                updated_at
             from observations
             order by created_at desc
             limit ?
@@ -119,9 +170,11 @@ impl Store {
         let now = Utc::now().timestamp();
 
         sqlx::query(
-            "update observations
-             set text = ?, updated_at = ?
-             where id = ?",
+            "
+            update observations
+            set text = ?, updated_at = ?
+            where id = ?
+            ",
         )
         .bind(text)
         .bind(now)
@@ -165,8 +218,14 @@ impl Store {
 
         sqlx::query(
             r"
-            insert into actions (id, text, status, created_at, due_at, result)
-            values (?, ?, 'open', ?, ?, null)
+            insert into actions (
+                id,
+                text,
+                status,
+                created_at,
+                due_at,
+                result
+            ) values (?, ?, 'open', ?, ?, null)
             ",
         )
         .bind(&id)
@@ -191,7 +250,13 @@ impl Store {
     pub async fn list_actions(&self, limit: usize) -> Result<Vec<ActionItem>, StoreError> {
         let rows = sqlx::query_as(
             r"
-            select id, text, status, created_at, due_at, result
+            select
+                id,
+                text,
+                status,
+                created_at,
+                due_at,
+                result
             from actions
             order by created_at desc
             limit ?
@@ -247,8 +312,15 @@ impl Store {
 
         sqlx::query(
             r"
-            insert into profile_facts (id, person_key, fact, qq_evidence_json, wechat_evidence_json, created_at, updated_at)
-            values (?, ?, ?, ?, ?, ?, ?)
+            insert into profile_facts (
+                id,
+                person_key,
+                fact,
+                qq_evidence_json,
+                wechat_evidence_json,
+                created_at,
+                updated_at
+            ) values (?, ?, ?, ?, ?, ?, ?)
             ",
         )
         .bind(&id)
@@ -282,7 +354,14 @@ impl Store {
         let rows = match person_key {
             Some(person_key) => sqlx::query_as(
                 r"
-                    select id, person_key, fact, qq_evidence_json, wechat_evidence_json, created_at, updated_at
+                    select
+                        id,
+                        person_key,
+                        fact,
+                        qq_evidence_json,
+                        wechat_evidence_json,
+                        created_at,
+                        updated_at
                     from profile_facts
                     where person_key = ?
                     order by updated_at desc
@@ -297,7 +376,14 @@ impl Store {
 
             None => sqlx::query_as(
                 r"
-                    select id, person_key, fact, qq_evidence_json, wechat_evidence_json, created_at, updated_at
+                    select
+                        id,
+                        person_key,
+                        fact,
+                        qq_evidence_json,
+                        wechat_evidence_json,
+                        created_at,
+                        updated_at
                     from profile_facts
                     order by updated_at desc
                     limit ?

@@ -10,6 +10,10 @@ fn environment_probe() {
         return;
     };
     match mode.as_str() {
+        "logging" => agent::config::init_logging(&agent::config::LoggingConfig {
+            filter: "info".into(),
+        })
+        .unwrap(),
         "missing" => assert!(ConfigPaths::from_env().is_err()),
         "release" => {
             load_environment().unwrap();
@@ -174,4 +178,19 @@ fn provider_example_covers_operation_specific_extra_body() {
 #[cfg(not(debug_assertions))]
 fn release_does_not_load_development_dotenv() {
     run_probe("release", &[]);
+}
+
+#[test]
+fn logging_ignores_process_filter_overrides() {
+    run_probe("logging", &[("RUST_LOG", "[invalid".into())]);
+}
+
+#[test]
+fn provider_configuration_rejects_environment_key_sources() {
+    let input = serde_json::json!({"providers":{"p":{
+        "id":"p", "name":"Test", "providerType":"custom",
+        "baseUrl":"https://example.test/v1", "apiKeyEnv":"IGNORED_TEST_KEY",
+        "models":[{"id":"m", "model":"remote"}]
+    }}});
+    assert!(ProviderRegistry::from_json(&input.to_string()).is_err());
 }

@@ -31,7 +31,7 @@ impl McpClient {
         let service = ()
             .serve(transport)
             .await
-            .map_err(|error| AgentError::Mcp(McpError::Initialize(Box::new(error))))?;
+            .map_err(|error| AgentError::Mcp(McpError::Initialize(anyhow::Error::new(error))))?;
 
         Ok(Self { service })
     }
@@ -42,7 +42,7 @@ impl McpClient {
             .service
             .list_all_tools()
             .await
-            .map_err(|error| AgentError::Mcp(McpError::Discovery(Box::new(error))))?;
+            .map_err(|error| AgentError::Mcp(McpError::Discovery(anyhow::Error::new(error))))?;
 
         Ok(tools
             .into_iter()
@@ -71,7 +71,7 @@ impl McpClient {
             .service
             .call_tool(CallToolRequestParams::new(name.to_owned()).with_arguments(arguments))
             .await
-            .map_err(|error| AgentError::Mcp(McpError::Call(Box::new(error))))?;
+            .map_err(|error| AgentError::Mcp(McpError::Call(anyhow::Error::new(error))))?;
         let content = serde_json::to_string(&result).map_err(AgentError::Json)?;
 
         if result.is_error == Some(true) {
@@ -87,7 +87,7 @@ impl McpClient {
         self.service
             .cancel()
             .await
-            .map_err(|error| AgentError::Mcp(McpError::Shutdown(Box::new(error))))?;
+            .map_err(|error| AgentError::Mcp(McpError::Shutdown(anyhow::Error::new(error))))?;
 
         Ok(())
     }

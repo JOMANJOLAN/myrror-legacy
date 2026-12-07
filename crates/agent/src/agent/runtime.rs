@@ -88,6 +88,12 @@ impl Agent {
         store: Arc<Store>,
     ) -> Self {
         let streaming = client.supports_streaming();
+
+        let AgentConfig {
+            max_steps,
+            max_output_tokens,
+        } = AgentConfig::default();
+
         Self {
             client,
 
@@ -97,8 +103,9 @@ impl Agent {
             toolbox: Arc::new(toolbox),
             store,
 
-            max_steps: AgentConfig::default().max_steps,
-            max_output_tokens: None,
+            max_steps,
+            max_output_tokens,
+
             streaming,
 
             before_tool_callbacks: Vec::new(),
@@ -113,7 +120,6 @@ impl Agent {
     pub fn with_runtime_config(mut self, config: &AgentConfig) -> Self {
         self.max_steps = config.max_steps;
         self.max_output_tokens = config.max_output_tokens;
-
         self
     }
 
@@ -237,9 +243,11 @@ impl Agent {
             confirmations = confirmations.len(),
             "agent resume"
         );
+
         let mut context = pending;
         self.apply_confirmations(&mut context, confirmations)
             .await?;
+
         let execution_id = context.execution_id.clone();
         self.drive(conversation, context, Some(execution_id), on_delta)
             .await

@@ -65,22 +65,24 @@ pub enum LlmError {
 }
 
 /// MCP 失败阶段；协议错误保留原始来源，不依赖错误字符串分类。
+/// 各 SDK 阶段的底层错误由 anyhow::Error 承载，保留来源链并支持附加上下文；
+/// 枚举分支继续标明失败阶段，便于调用方按类型处理。
 #[derive(Debug, thiserror::Error)]
 pub enum McpError {
     #[error("server process could not start: {0}")]
     Start(#[source] std::io::Error),
 
     #[error("initialization failed: {0}")]
-    Initialize(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Initialize(#[source] anyhow::Error),
 
     #[error("tool discovery failed: {0}")]
-    Discovery(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Discovery(#[source] anyhow::Error),
 
     #[error("tool call failed: {0}")]
-    Call(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Call(#[source] anyhow::Error),
 
     #[error("shutdown failed: {0}")]
-    Shutdown(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Shutdown(#[source] anyhow::Error),
 
     #[error("arguments must be a JSON object")]
     InvalidArguments,
@@ -106,8 +108,30 @@ mod tests {
     use std::error::Error;
 
     #[test]
+    fn mcp_errors_keep_context_and_the_underlying_source() {
+        let source = anyhow::Error::new(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "fixture transport failure",
+        ))
+        .context("fixture request context");
+        let error = AgentError::Mcp(McpError::Call(source));
+        let context = error.source().unwrap().source().unwrap();
+
+        assert_eq!(context.to_string(), "fixture request context");
+        assert_eq!(
+            context
+                .source()
+                .unwrap()
+                .downcast_ref::<std::io::Error>()
+                .unwrap()
+                .kind(),
+            std::io::ErrorKind::BrokenPipe
+        );
+    }
+
+    #[test]
     fn mcp_call_errors_keep_the_original_source_chain() {
-        let error = AgentError::Mcp(McpError::Call(Box::new(std::io::Error::new(
+        let error = AgentError::Mcp(McpError::Call(anyhow::Error::new(std::io::Error::new(
             std::io::ErrorKind::BrokenPipe,
             "fixture transport failure",
         ))));

@@ -1,5 +1,7 @@
 {
-  "ui": { "locale": "system" },
+  "ui": {
+    "locale": "system"
+  },
   "agent": {
     "max_steps": 10,
     "max_output_tokens": null
