@@ -4,5 +4,6 @@
   },
   "css.lint.validProperties": [
     "app-region"
-  ]
+  ],
+  "rust-analyzer.initializeStopped": true
 }
